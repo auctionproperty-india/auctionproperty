@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 🏠 Home Page – With Sub-Filters (Today, Upcoming) & Search Logic
+// 🏠 Home Page – With 3 Filters (Today, Upcoming, Past)
 // ============================================================
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/header.php';
@@ -42,8 +42,6 @@ $search_max_price = $_GET['max_price'] ?? '';
 $search_date      = $_GET['date']  ?? '';
 $tab              = $_GET['tab'] ?? 'auction';
 $time_filter      = $_GET['time_filter'] ?? 'today'; // Default today
-
-$is_search_active = (isset($_GET['city']) || isset($_GET['locality']) || isset($_GET['date']) || isset($_GET['type']) || isset($_GET['min_price']) || isset($_GET['max_price']));
 
 if (!is_array($search_types)) {
     $search_types = $search_types === '' ? [] : [$search_types];
@@ -90,19 +88,21 @@ $where_clause_cust = implode(" AND ", $where_cust);
 
 // Fetch Properties Data
 $auction_props = []; $customer_props = []; $exchange_props = []; $total_pages = 1;
-$total_today_display = 0; $total_upcoming_display = 0;
+$total_today_display = 0; $total_upcoming_display = 0; $total_past_display = 0;
 
 if ($tab == 'auction') {
-    // 🔥 FIX: यहाँ AND की गलती सुधारी गई है
     $base_where = "status = 'available'";
     if (!empty($where_clause_props)) {
         $base_where .= " AND " . $where_clause_props;
     }
     
+    // 🔥 Time Filter Logic
     if(!empty($search_date)) {
         $time_where = " AND auction_date = '" . $search_date . "'";
     } else {
-        if ($time_filter == 'upcoming') {
+        if ($time_filter == 'past') {
+            $time_where = " AND auction_date < CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')";
+        } elseif ($time_filter == 'upcoming') {
             $time_where = " AND auction_date > CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')";
         } else {
             $time_filter = 'today'; 
@@ -118,6 +118,10 @@ if ($tab == 'auction') {
     $c_upcoming = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND auction_date > CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')");
     $c_upcoming->execute($params_props);
     $total_upcoming_display = $c_upcoming->fetchColumn();
+
+    $c_past = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND auction_date < CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')");
+    $c_past->execute($params_props);
+    $total_past_display = $c_past->fetchColumn();
 
     // Main Pagination
     $count_stmt = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where $time_where");
@@ -327,13 +331,16 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
 
         <?php if($tab == 'auction'): ?>
             
-            <!-- 🔥 Sub-Filters (Today, Upcoming) -->
+            <!-- 🔥 3 Sub-Filters (Today, Upcoming, Past) - हमेशा दिखेंगे -->
             <div class="d-flex gap-2 mb-4 flex-wrap">
                 <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'today', 'page'=>1])) ?>" class="btn <?= $time_filter=='today' ? 'btn-danger' : 'btn-outline-danger' ?> fw-bold rounded-pill px-4 shadow-sm">
                     <i class="fas fa-bolt me-1"></i> Today's (<?= $total_today_display ?>)
                 </a>
                 <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'upcoming', 'page'=>1])) ?>" class="btn <?= $time_filter=='upcoming' ? 'btn-primary' : 'btn-outline-primary' ?> fw-bold rounded-pill px-4 shadow-sm">
                     <i class="fas fa-clock me-1"></i> Upcoming (<?= $total_upcoming_display ?>)
+                </a>
+                <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'past', 'page'=>1])) ?>" class="btn <?= $time_filter=='past' ? 'btn-secondary' : 'btn-outline-secondary' ?> fw-bold rounded-pill px-4 shadow-sm">
+                    <i class="fas fa-history me-1"></i> Past (<?= $total_past_display ?>)
                 </a>
             </div>
 
@@ -346,7 +353,7 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
                 </div>
                 <?= renderIndexPagination($total_pages, $page, $pagination_params) ?>
             <?php else: ?>
-                <div class="no-auction-msg"><i class="fas fa-calendar-times"></i><p class="mt-2 fw-bold">📭 No properties found</p></div>
+                <div class="no-auction-msg"><i class="fas fa-calendar-times"></i><p class="mt-2 fw-bold">📭 No <?= $time_filter ?> properties found</p></div>
             <?php endif; ?>
 
         <?php elseif($tab == 'customer'): ?>
