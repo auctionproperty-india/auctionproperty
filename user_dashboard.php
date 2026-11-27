@@ -1,14 +1,12 @@
 <?php
 // ============================================================
-// 👤 User Dashboard – With 3 Filters (Today, Upcoming, Past) & 30-Min Meeting Alert
+// 👤 User Dashboard – With 3 Filters & 12 Properties
 // ============================================================
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
-// 🔥 भारतीय समय (IST) सेट करें
 date_default_timezone_set('Asia/Kolkata');
-
 blockBadBots();
 checkRateLimit(30, 60);
 
@@ -19,14 +17,12 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] == 'admin') {
 
 $user_id = $_SESSION['user_id'];
 
-// ---- 🔥 Get user city & BA Status ----
 $user_stmt = $pdo->prepare("SELECT city, ba_status FROM users WHERE id = ?");
 $user_stmt->execute([$user_id]);
 $user_data = $user_stmt->fetch();
 $user_city = $user_data['city'] ?? '';
 $ba_status = $user_data['ba_status'] ?? 'none';
 
-// 🔥 Check if user has active Paid Subscription (Auto BA)
 $sub_stmt = $pdo->prepare("SELECT p.price as plan_price, p.name as plan_name 
                            FROM subscriptions s 
                            LEFT JOIN packages p ON s.package_id = p.id 
@@ -41,19 +37,17 @@ if ($active_sub) {
     }
 }
 
-// 🔥 Check if last BA request was rejected
 $rej_reason = '';
 if ($ba_status == 'none' || $ba_status == 'pending') {
     $rej_stmt = $pdo->prepare("SELECT status, rejection_reason FROM subscriptions WHERE user_id = ? ORDER BY id DESC LIMIT 1");
     $rej_stmt->execute([$user_id]);
     $last_req = $rej_stmt->fetch();
     if ($last_req && $last_req['status'] == 'rejected') {
-        $ba_status = 'none'; // Show apply button
+        $ba_status = 'none'; 
         $rej_reason = $last_req['rejection_reason'] ?? '';
     }
 }
 
-// 🔥 CHECK FOR UPCOMING VIDEO MEETING (Only 30 mins before)
 $upcoming_meeting = null;
 try {
     $meet_stmt = $pdo->prepare("
@@ -66,11 +60,8 @@ try {
     ");
     $meet_stmt->execute([$user_id]);
     $upcoming_meeting = $meet_stmt->fetch();
-} catch (Exception $e) {
-    // Ignore error if table doesn't exist yet
-}
+} catch (Exception $e) {}
 
-// ---- Views and Tabs ----
 $view = $_GET['view'] ?? 'dashboard'; 
 $tab  = $_GET['tab'] ?? 'auction';
 $time_filter = $_GET['time_filter'] ?? 'today'; 
@@ -87,7 +78,8 @@ if (!is_array($search_types)) {
 }
 $search_types = array_values(array_filter($search_types, function($t) { return $t !== ''; }));
 
-$limit = 15;
+// 🔥 LIMIT 12
+$limit = 12;
 $page = isset($_GET['page']) && is_numeric($_GET['page']) && $_GET['page'] > 0 ? (int)$_GET['page'] : 1;
 $offset = ($page - 1) * $limit;
 
@@ -123,15 +115,13 @@ $auction_props = [];
 $all_props = [];
 $total_pages = 1;
 
-// 🔥 UI Counters for sections
 $total_today_display = 0;
 $total_upcoming_display = 0;
-$total_past_display = 0; // 🔥 Past Counter Added
+$total_past_display = 0; 
 
 if ($tab == 'auction') {
     $base_where = "status = 'available' $common_where";
     
-    // 🔥 Time Filter Logic (Today, Upcoming, Past)
     if(!empty($search_date)) {
         $time_where = " AND auction_date = '" . $search_date . "'";
     } else {
@@ -145,7 +135,6 @@ if ($tab == 'auction') {
         }
     }
 
-    // Counts for Pills
     $c_today = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND (auction_date = CURRENT_DATE OR auction_start_time = 'Private Treaty')");
     $c_today->execute($params);
     $total_today_display = $c_today->fetchColumn();
@@ -154,7 +143,6 @@ if ($tab == 'auction') {
     $c_upcoming->execute($params);
     $total_upcoming_display = $c_upcoming->fetchColumn();
 
-    // 🔥 Past Count Query
     $c_past = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND auction_date < CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')");
     $c_past->execute($params);
     $total_past_display = $c_past->fetchColumn();
@@ -291,7 +279,6 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
 
 <div class="container-fluid mt-2">
     
-    <!-- 🔥 Rejection Alert -->
     <?php if (!empty($rej_reason)): ?>
         <div class="alert alert-danger border-0 shadow-sm mb-4" style="border-radius: 16px;">
             <h5 class="fw-bold"><i class="fas fa-times-circle"></i> BA Application Rejected!</h5>
@@ -300,7 +287,6 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
         </div>
     <?php endif; ?>
     
-    <!-- 🔥 Apply Banner -->
     <?php if ($ba_status == 'none'): ?>
     <div class="alert alert-warning border-0 shadow-sm mb-4 d-flex justify-content-between align-items-center flex-wrap" style="border-radius: 16px; background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);">
         <div>
@@ -315,7 +301,6 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     </div>
     <?php endif; ?>
 
-    <!-- 🔥 UPCOMING MEETING ALERT (Only shows 30 mins before) -->
     <?php if ($upcoming_meeting): ?>
     <div class="alert alert-danger border-0 shadow-sm mb-4 d-flex justify-content-between align-items-center flex-wrap" style="border-radius: 16px; background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%); border-left: 5px solid #dc2626;">
         <div>
@@ -335,7 +320,6 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     </div>
     <?php endif; ?>
     
-    <!-- Rest of the file remains exactly the same... -->
     <?php if ($view == 'all'): ?>
         <div class="search-box">
             <form method="GET" class="row g-3 align-items-center">
@@ -433,7 +417,6 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     <?php endif; ?>
 </div>
 
-<!-- Modals (Spin Wheel, Property, Notification) remain exactly same... -->
 <div class="modal fade" id="spinWheelModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius: 24px; background: linear-gradient(135deg, #0f172a, #1e293b); color: #fff; border: 2px solid #fbbf24;">
