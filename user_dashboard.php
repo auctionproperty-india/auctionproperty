@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 👤 User Dashboard – With Sub-Filters & 30-Min Meeting Alert
+// 👤 User Dashboard – With 3 Filters (Today, Upcoming, Past) & 30-Min Meeting Alert
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -123,16 +123,21 @@ $auction_props = [];
 $all_props = [];
 $total_pages = 1;
 
+// 🔥 UI Counters for sections
 $total_today_display = 0;
 $total_upcoming_display = 0;
+$total_past_display = 0; // 🔥 Past Counter Added
 
 if ($tab == 'auction') {
     $base_where = "status = 'available' $common_where";
     
+    // 🔥 Time Filter Logic (Today, Upcoming, Past)
     if(!empty($search_date)) {
         $time_where = " AND auction_date = '" . $search_date . "'";
     } else {
-        if ($time_filter == 'upcoming') {
+        if ($time_filter == 'past') {
+            $time_where = " AND auction_date < CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')";
+        } elseif ($time_filter == 'upcoming') {
             $time_where = " AND auction_date > CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')";
         } else {
             $time_filter = 'today'; 
@@ -140,6 +145,7 @@ if ($tab == 'auction') {
         }
     }
 
+    // Counts for Pills
     $c_today = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND (auction_date = CURRENT_DATE OR auction_start_time = 'Private Treaty')");
     $c_today->execute($params);
     $total_today_display = $c_today->fetchColumn();
@@ -147,6 +153,11 @@ if ($tab == 'auction') {
     $c_upcoming = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND auction_date > CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')");
     $c_upcoming->execute($params);
     $total_upcoming_display = $c_upcoming->fetchColumn();
+
+    // 🔥 Past Count Query
+    $c_past = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where AND auction_date < CURRENT_DATE AND (auction_start_time IS NULL OR auction_start_time != 'Private Treaty')");
+    $c_past->execute($params);
+    $total_past_display = $c_past->fetchColumn();
 
     $count_stmt = $pdo->prepare("SELECT COUNT(*) FROM properties WHERE $base_where $time_where");
     $count_stmt->execute($params);
@@ -387,6 +398,7 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
             </div>
         <?php endif; ?>
 
+        <!-- 🔥 3 Sub-Filters (Today, Upcoming, Past) -->
         <div class="d-flex gap-2 mb-4 flex-wrap">
             <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'today', 'page'=>1])) ?>" class="btn <?= $time_filter=='today' ? 'btn-danger' : 'btn-outline-danger' ?> fw-bold rounded-pill px-4 shadow-sm">
                 <i class="fas fa-bolt me-1"></i> Today's (<?= $total_today_display ?>)
@@ -394,13 +406,16 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
             <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'upcoming', 'page'=>1])) ?>" class="btn <?= $time_filter=='upcoming' ? 'btn-primary' : 'btn-outline-primary' ?> fw-bold rounded-pill px-4 shadow-sm">
                 <i class="fas fa-clock me-1"></i> Upcoming (<?= $total_upcoming_display ?>)
             </a>
+            <a href="?<?= http_build_query(array_merge($pagination_params, ['time_filter'=>'past', 'page'=>1])) ?>" class="btn <?= $time_filter=='past' ? 'btn-secondary' : 'btn-outline-secondary' ?> fw-bold rounded-pill px-4 shadow-sm">
+                <i class="fas fa-history me-1"></i> Past (<?= $total_past_display ?>)
+            </a>
         </div>
 
         <?php if(count($auction_props) > 0): ?>
             <div class="row"><?php foreach($auction_props as $prop): ?><?= renderDashboardCard($prop, 'auction'); ?><?php endforeach; ?></div>
             <?= renderPagination($total_pages, $page, $pagination_params) ?>
         <?php else: ?>
-            <div class="alert alert-light border text-center py-4 mb-4" style="border-radius:20px;"><p class="mb-0 text-muted fw-bold">📭 No properties found</p></div>
+            <div class="alert alert-light border text-center py-4 mb-4" style="border-radius:20px;"><p class="mb-0 text-muted fw-bold">📭 No <?= $time_filter ?> properties found</p></div>
         <?php endif; ?>
 
     <?php else: ?>
