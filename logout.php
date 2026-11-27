@@ -28,10 +28,13 @@ if (isset($_GET['imp_session']) && !empty($_GET['imp_session'])) {
 // 2. Now load db.php to get the CORRECT session (PRIMEPROP_SESS)
 require_once __DIR__ . '/db.php';
 
-// 3. Clear all session data
+// 🔥 3. Capture the user ID BEFORE destroying the session (For 1 User 1 Login fix)
+$logged_in_user_id = $_SESSION['user_id'] ?? null;
+
+// 4. Clear all session data
 $_SESSION = [];
 
-// 4. Destroy the PRIMEPROP_SESS session from DB
+// 5. Destroy the PRIMEPROP_SESS session from DB
 $session_id = session_id();
 if ($session_id) {
     try {
@@ -39,10 +42,17 @@ if ($session_id) {
     } catch (Exception $e) {}
 }
 
-// 5. Destroy PHP session
+// 🔥 6. Reset active_session_id in users table (Fixes the login loop/1 device lock issue)
+if ($logged_in_user_id) {
+    try {
+        $pdo->prepare("UPDATE users SET active_session_id = NULL WHERE id = ?")->execute([$logged_in_user_id]);
+    } catch (Exception $e) {}
+}
+
+// 7. Destroy PHP session
 session_destroy();
 
-// 6. Clear ALL cookies (both admin and impersonate)
+// 8. Clear ALL cookies (both admin and impersonate)
 $cookies_to_clear = ['PRIMEPROP_SESS', 'IMPERSONATE', 'PHPSESSID', 'PRIMEPROP'];
 foreach ($cookies_to_clear as $cookie_name) {
     setcookie($cookie_name, '', time() - 3600, '/');
@@ -50,12 +60,12 @@ foreach ($cookies_to_clear as $cookie_name) {
     unset($_COOKIE[$cookie_name]);
 }
 
-// 🔥 7. IMPORTANT: Browser ko block karo purana page cache karne se
+// 🔥 9. IMPORTANT: Browser ko block karo purana page cache karne se
 header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
 header("Cache-Control: post-check=0, pre-check=0", false);
 header("Pragma: no-cache");
 
-// 🔥 8. Redirect to Home Page (index.php) instead of login.php
+// 🔥 10. Redirect to Home Page (index.php)
 header("Location: index.php");
 exit;
 ?>
