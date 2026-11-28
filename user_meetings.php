@@ -19,11 +19,15 @@ $user_stmt = $pdo->prepare("SELECT ba_status FROM users WHERE id = ?");
 $user_stmt->execute([$user_id]);
 $user_ba = $user_stmt->fetchColumn() ?: 'none';
 
+// 🔥 SQL FIX: अब 'All' और 'BA Only' दोनों की मीटिंग्स सही से फ़िल्टर होंगी
 $sql = "SELECT m.*, u.name as host_name 
         FROM video_meetings m 
         JOIN users u ON m.host_id = u.id 
-        WHERE (m.is_public = TRUE OR m.user_id = ?) 
-        AND (m.target_audience = 'all' OR (m.target_audience = 'ba_only' AND ? = 'active'))
+        WHERE (
+            m.user_id = ? 
+            OR m.target_audience = 'all' 
+            OR (m.target_audience = 'ba_only' AND ? = 'active')
+        )
         ORDER BY m.id DESC";
 
 $stmt = $pdo->prepare($sql);
@@ -47,12 +51,12 @@ include 'header.php';
         $visible_meetings = 0;
         if(count($meetings) > 0): 
             foreach($meetings as $m):
-                // 🔥 चेक करें कि मीटिंग आज दिखनी चाहिए या नहीं (Day Filter Logic)
+                // 🔥 Day Filter Logic
                 $show_meeting = true;
                 if (!empty($m['meeting_days'])) {
                     $allowed_days = explode(',', $m['meeting_days']);
                     if (!in_array($today_day, $allowed_days)) {
-                        $show_meeting = false; // अगर आज का दिन लिस्ट में नहीं है, तो मत दिखाओ
+                        $show_meeting = false;
                     }
                 }
 
@@ -102,7 +106,7 @@ include 'header.php';
     </div>
 </div>
 
-<!-- 🔥 Popup Modal -->
+<!-- 🔥 Popup Modal for Time Restriction -->
 <div class="modal fade" id="meetingTimeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius: 16px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.2);">
