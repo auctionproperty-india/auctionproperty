@@ -44,7 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['create_meeting'])) {
 
         $stmt = $pdo->prepare("INSERT INTO video_meetings (host_id, user_id, title, meeting_code, scheduled_at, is_public, host_ids, target_audience, meeting_days, min_watchers, max_watchers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$host_id, $user_id, $title, $meeting_code, $scheduled_at, $is_public, $host_ids_str, $target_audience, $meeting_days, $min_watchers, $max_watchers]);
-        $success = "Meeting created successfully!";
+        
+        // 🔥 रिडायरेक्ट करें ताकि रिफ्रेश करने पर दोबारा मीटिंग न बने
+        header("Location: admin_create_meeting.php?msg=success");
+        exit;
     }
 }
 
@@ -61,7 +64,9 @@ include 'header.php';
     <?php if(isset($_GET['msg']) && $_GET['msg'] == 'deleted'): ?>
         <div class="alert alert-danger fw-bold">Meeting Deleted Successfully!</div>
     <?php endif; ?>
-    <?php if($success): ?><div class="alert alert-info fw-bold"><?= $success ?></div><?php endif; ?>
+    <?php if(isset($_GET['msg']) && $_GET['msg'] == 'success'): ?>
+        <div class="alert alert-success fw-bold">Meeting created successfully!</div>
+    <?php endif; ?>
 
     <div class="row">
         <div class="col-md-6">
@@ -171,11 +176,10 @@ include 'header.php';
                                     </td>
                                     <td><?= $m['target_audience'] == 'ba_only' ? '<span class="badge bg-warning text-dark">BA Only</span>' : '<span class="badge bg-info">All</span>' ?></td>
                                     <td>
+                                        <!-- 🔥 Time Fix: UTC कन्वर्जन हटा दिया गया है -->
                                         <?php 
-                                        if($m['scheduled_at']) {
-                                            $dt = new DateTime($m['scheduled_at'], new DateTimeZone('UTC'));
-                                            $dt->setTimezone(new DateTimeZone('Asia/Kolkata'));
-                                            echo $dt->format('d M, h:i A');
+                                        if(!empty($m['scheduled_at'])) {
+                                            echo date('d M, h:i A', strtotime($m['scheduled_at']));
                                         } else { echo 'N/A'; }
                                         ?>
                                     </td>
