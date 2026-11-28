@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 📹 User - My Video Meetings (With Popup & Time Restriction)
+// 📹 User - My Video Meetings (With Day Filter, Time Fix & Popup)
 // ============================================================
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
@@ -47,23 +47,22 @@ include 'header.php';
         $visible_meetings = 0;
         if(count($meetings) > 0): 
             foreach($meetings as $m):
-                // चेक करें कि मीटिंग आज दिखनी चाहिए या नहीं (Weekly Setup)
+                // 🔥 चेक करें कि मीटिंग आज दिखनी चाहिए या नहीं (Day Filter Logic)
                 $show_meeting = true;
                 if (!empty($m['meeting_days'])) {
                     $allowed_days = explode(',', $m['meeting_days']);
                     if (!in_array($today_day, $allowed_days)) {
-                        $show_meeting = false;
+                        $show_meeting = false; // अगर आज का दिन लिस्ट में नहीं है, तो मत दिखाओ
                     }
                 }
 
                 if ($show_meeting):
                     $visible_meetings++;
                     
-                    // 🔥 टाइम डिस्प्ले (UTC बग फिक्स)
+                    // 🔥 Time Format (UTC बग हटाया गया)
                     $display_time = 'Any Time';
                     $meeting_ts = 0;
                     if(!empty($m['scheduled_at'])) {
-                        // सीधे डेटाबेस के टाइम को फॉर्मेट करें, UTC में कन्वर्ट न करें
                         $meeting_ts = strtotime($m['scheduled_at']);
                         $display_time = date('d M Y, h:i A', $meeting_ts);
                     }
@@ -82,7 +81,7 @@ include 'header.php';
                         <p class="text-muted small mb-3"><i class="far fa-clock"></i> <?= $display_time ?></p>
                         
                         <div class="mt-auto">
-                            <!-- 🔥 Join Button with JavaScript Check -->
+                            <!-- 🔥 Join Button with Popup Logic -->
                             <button onclick="checkMeetingTime(<?= $meeting_ts ?>, 'video_room.php?code=<?= htmlspecialchars($m['meeting_code']) ?>')" class="btn btn-primary w-100 fw-bold">
                                 <i class="fas fa-sign-in-alt"></i> Join Meeting
                             </button>
@@ -103,12 +102,12 @@ include 'header.php';
     </div>
 </div>
 
-<!-- 🔥 Popup Modal for Time Restriction -->
+<!-- 🔥 Popup Modal -->
 <div class="modal fade" id="meetingTimeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" style="border-radius: 16px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.2);">
             <div class="modal-header bg-warning text-dark border-0" style="border-radius: 16px 16px 0 0;">
-                <h5 class="modal-title fw-bold"><i class="fas fa-clock"></i> Meeting Not Started</h5>
+                <h5 class="modal-title fw-bold"><i class="fas fa-clock"></i> Meeting Time Alert</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body text-center p-4">
@@ -117,7 +116,7 @@ include 'header.php';
                 <p class="text-muted" id="modalSubMessage">You can only join 5 minutes before the scheduled time.</p>
             </div>
             <div class="modal-footer border-0 justify-content-center pb-4">
-                <button type="button" class="btn btn-secondary fw-bold px-4" data-bs-dismiss="modal" style="border-radius:20px;">Okay, Got it</button>
+                <button type="button" class="btn btn-secondary fw-bold px-4" data-bs-dismiss="modal" style="border-radius:20px;">Okay</button>
             </div>
         </div>
     </div>
@@ -125,31 +124,25 @@ include 'header.php';
 
 <script>
     function checkMeetingTime(meetingTimestamp, joinLink) {
-        // अगर कोई टाइम सेट नहीं है, तो सीधे जॉइन करने दें
         if (meetingTimestamp === 0) {
             window.location.href = joinLink;
             return;
         }
-
-        const now = Math.floor(Date.now() / 1000); // Current time in seconds
-        const joinStart = meetingTimestamp - (5 * 60); // 5 minutes before
-        const joinEnd = meetingTimestamp + (60 * 60); // 1 hour after
+        
+        const now = Date.now(); 
+        const joinStart = (meetingTimestamp - (5 * 60)) * 1000;
+        const joinEnd = (meetingTimestamp + (60 * 60)) * 1000;
 
         if (now < joinStart) {
-            // 🔥 अभी समय नहीं हुआ है
-            const diffMins = Math.ceil((joinStart - now) / 60);
+            const diffMins = Math.ceil((joinStart - now) / 60000);
             document.getElementById('modalMessage').innerHTML = "Meeting is scheduled for later.";
-            document.getElementById('modalSubMessage').innerHTML = `You can join this meeting 5 minutes before the start time. (Starts in approx ${diffMins} mins)`;
-            var myModal = new bootstrap.Modal(document.getElementById('meetingTimeModal'));
-            myModal.show();
+            document.getElementById('modalSubMessage').innerHTML = `You can join 5 minutes before the start time. (Starts in approx ${diffMins} mins)`;
+            new bootstrap.Modal(document.getElementById('meetingTimeModal')).show();
         } else if (now > joinEnd) {
-            // 🔥 समय निकल गया
             document.getElementById('modalMessage').innerHTML = "Meeting has Ended.";
             document.getElementById('modalSubMessage').innerHTML = "This meeting link is no longer valid as the scheduled time has passed.";
-            var myModal = new bootstrap.Modal(document.getElementById('meetingTimeModal'));
-            myModal.show();
+            new bootstrap.Modal(document.getElementById('meetingTimeModal')).show();
         } else {
-            // 🔥 सही समय है, जॉइन करने दें
             window.location.href = joinLink;
         }
     }
