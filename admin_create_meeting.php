@@ -28,7 +28,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['create_meeting'])) {
     $is_public = isset($_POST['is_public']) ? 1 : 0;
     $target_audience = $_POST['target_audience'] ?? 'all';
     
-    // 🔥 New Fields
     $meeting_days_arr = $_POST['meeting_days'] ?? [];
     $meeting_days = implode(',', array_map('intval', $meeting_days_arr));
     $min_watchers = (int)($_POST['min_watchers'] ?? 10);
@@ -176,7 +175,7 @@ include 'header.php';
                                     </td>
                                     <td><?= $m['target_audience'] == 'ba_only' ? '<span class="badge bg-warning text-dark">BA Only</span>' : '<span class="badge bg-info">All</span>' ?></td>
                                     <td>
-                                        <!-- 🔥 Time Fix: UTC कन्वर्जन हटा दिया गया है -->
+                                        <!-- 🔥 Time Fix -->
                                         <?php 
                                         if(!empty($m['scheduled_at'])) {
                                             echo date('d M, h:i A', strtotime($m['scheduled_at']));
