@@ -5,7 +5,6 @@ error_reporting(0);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
-// सिक्योरिटी चेक
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] != 'admin' && $_SESSION['role'] != 'sub_admin')) {
     header("Location: login.php");
     exit;
@@ -15,7 +14,7 @@ $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 $upload_error = '';
 $msg = $_GET['msg'] ?? '';
 
-// 🔥 सर्वर लिमिट चेक 
+// सर्वर लिमिट चेक
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && isset($_SERVER['CONTENT_LENGTH']) && $_SERVER['CONTENT_LENGTH'] > 0) {
     $max_size = ini_get('post_max_size');
     $upload_error = "❌ <b>File is too large!</b> Your server allows a maximum of <b>{$max_size}</b> at a time. Please compress your PDF or image and try again.";
@@ -43,9 +42,7 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
-    // ============================================================
     // Image Upload
-    // ============================================================
     if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['image']['error'] === UPLOAD_ERR_OK) {
             $img_ext = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
@@ -72,9 +69,7 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $image_url_path = null;
     }
 
-    // ============================================================
     // PDF Upload
-    // ============================================================
     if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
             $pdf_ext = strtolower(pathinfo($_FILES['pdf']['name'], PATHINFO_EXTENSION));
@@ -119,9 +114,7 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 }
 
-// ============================================================
 // DELETE & FETCH
-// ============================================================
 if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
     $delete_id = (int)$_GET['delete'];
     $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
@@ -152,36 +145,28 @@ include 'header.php';
 ?>
 
 <style>
+    /* ... (यहाँ अपनी पुरानी CSS वैसी ही रखें) ... */
     .page-header-compact { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
     .page-header-compact h1 { font-size: 1.4rem; font-weight: 800; margin: 0; color: #0f172a; }
     .page-header-compact .count-badge { background: linear-gradient(135deg, #1e3a8a, #3b82f6); color: #fff; font-size: 0.8rem; padding: 4px 12px; border-radius: 20px; font-weight: 700; margin-left: 10px; }
-    
     .premium-card { background: #ffffff; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; overflow: hidden; }
     .premium-card .card-header { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); padding: 20px 25px; color: #fff; border: none; }
     .premium-card .card-header h5 { margin: 0; font-weight: 700; font-size: 1.1rem; }
-    
     .custom-upload-box { border: 2px dashed #cbd5e1; border-radius: 16px; padding: 25px 15px; text-align: center; background: #f8fafc; cursor: pointer; transition: 0.3s; }
     .custom-upload-box:hover { border-color: #3b82f6; background: #eff6ff; }
     .custom-upload-box input[type="file"] { display: none; }
-    
     .compact-table-wrapper { background: #fff; border-radius: 16px; overflow-x: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; margin-top: 30px; }
     .compact-table { width: 100%; min-width: 800px; margin: 0; font-size: 0.85rem; border-collapse: separate; border-spacing: 0; }
     .compact-table thead th { background: #1e293b; color: #fff; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 15px 12px; text-align: left; border: none; }
     .compact-table tbody td { padding: 15px 12px; vertical-align: middle; border-bottom: 1px solid #f1f5f9; color: #1e293b; }
-    
     .btn-action { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 0.9rem; transition: 0.2s; border: none; }
     .btn-action:hover { transform: translateY(-2px); }
 </style>
 
 <div class="container-fluid mt-3">
     <div class="page-header-compact">
-        <h1>
-            🏙️ Dholera Smart City Projects 
-            <span class="count-badge"><?= count($projects) ?></span>
-        </h1>
-        <a href="?add=1" class="btn btn-primary rounded-pill px-4 py-2 shadow-sm fw-bold <?= isset($_GET['add']) ? 'disabled' : '' ?>" style="background: linear-gradient(135deg, #1e3a8a, #3b82f6); border:none;">
-            <i class="fas fa-plus-circle me-1"></i> Add New Project
-        </a>
+        <h1>🏙️ Dholera Smart City Projects <span class="count-badge"><?= count($projects) ?></span></h1>
+        <a href="?add=1" class="btn btn-primary rounded-pill px-4 py-2 shadow-sm fw-bold <?= isset($_GET['add']) ? 'disabled' : '' ?>" style="background: linear-gradient(135deg, #1e3a8a, #3b82f6); border:none;"><i class="fas fa-plus-circle me-1"></i> Add New Project</a>
     </div>
 
     <?php if ($msg): ?>
@@ -202,7 +187,6 @@ include 'header.php';
         </div>
     <?php endif; ?>
 
-    <!-- ADD / EDIT FORM -->
     <?php if (isset($_GET['add']) || $edit_mode): ?>
     <div class="premium-card mb-5">
         <div class="card-header">
@@ -233,7 +217,6 @@ include 'header.php';
                         <textarea name="description" class="form-control bg-light" rows="5" style="border-radius: 12px; font-size: 0.95rem; line-height: 1.6;"><?= htmlspecialchars($_POST['description'] ?? ($edit_mode ? $proj['description'] : '')) ?></textarea>
                     </div>
 
-                    <!-- Image Upload -->
                     <div class="col-md-6">
                         <label class="form-label fw-bold text-primary"><i class="fas fa-image me-1"></i> Cover Image (Thumbnail)</label>
                         <div class="custom-upload-box" onclick="document.getElementById('imgInput').click();">
@@ -253,7 +236,6 @@ include 'header.php';
                         <?php endif; ?>
                     </div>
 
-                    <!-- PDF Upload -->
                     <div class="col-md-6">
                         <label class="form-label fw-bold text-danger"><i class="fas fa-file-pdf me-1"></i> Project Brochure (PDF)</label>
                         <div class="custom-upload-box" onclick="document.getElementById('pdfInput').click();">
@@ -277,9 +259,7 @@ include 'header.php';
                     </div>
 
                     <div class="col-12 mt-5">
-                        <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-bold" id="submitBtn" style="background: linear-gradient(135deg, #1e3a8a, #3b82f6); border:none; padding: 15px;">
-                            <i class="fas fa-save me-2"></i> <?= $edit_mode ? 'Update Project Details' : 'Publish Project' ?>
-                        </button>
+                        <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-bold" id="submitBtn" style="background: linear-gradient(135deg, #1e3a8a, #3b82f6); border:none; padding: 15px;"><i class="fas fa-save me-2"></i> <?= $edit_mode ? 'Update Project Details' : 'Publish Project' ?></button>
                         <a href="dholera_properties.php" class="btn btn-light border w-100 mt-3 rounded-pill py-2 fw-bold text-muted">Cancel</a>
                     </div>
                 </div>
@@ -288,7 +268,6 @@ include 'header.php';
     </div>
     <?php endif; ?>
 
-    <!-- LIST TABLE -->
     <div class="compact-table-wrapper">
         <table class="compact-table">
             <thead>
@@ -309,9 +288,7 @@ include 'header.php';
                         <td>
                             <?php if($row['image_url']): ?>
                                 <img src="<?= htmlspecialchars($row['image_url']) ?>" style="width:70px; height:50px; object-fit:cover; border-radius:8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                            <?php else: ?>
-                                <span class="badge bg-secondary py-2 px-3 rounded-pill">No Image</span>
-                            <?php endif; ?>
+                            <?php else: ?><span class="badge bg-secondary py-2 px-3 rounded-pill">No Image</span><?php endif; ?>
                         </td>
                         <td>
                             <div class="fw-bold text-dark fs-6 mb-1"><?= htmlspecialchars($row['title']) ?></div>
@@ -319,18 +296,10 @@ include 'header.php';
                         </td>
                         <td>
                             <?php if($row['pdf_url']): ?>
-                                <a href="<?= htmlspecialchars($row['pdf_url']) ?>" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill fw-bold px-3">
-                                    <i class="fas fa-file-pdf me-1"></i> View
-                                </a>
-                            <?php else: ?>
-                                <span class="text-muted small fw-bold">No PDF</span>
-                            <?php endif; ?>
+                                <a href="<?= htmlspecialchars($row['pdf_url']) ?>" target="_blank" class="btn btn-sm btn-outline-danger rounded-pill fw-bold px-3"><i class="fas fa-file-pdf me-1"></i> View</a>
+                            <?php else: ?><span class="text-muted small fw-bold">No PDF</span><?php endif; ?>
                         </td>
-                        <td>
-                            <span class="badge <?= $row['status'] == 'active' ? 'bg-success' : 'bg-secondary' ?> rounded-pill px-3 py-2">
-                                <?= ucfirst($row['status']) ?>
-                            </span>
-                        </td>
+                        <td><span class="badge <?= $row['status'] == 'active' ? 'bg-success' : 'bg-secondary' ?> rounded-pill px-3 py-2"><?= ucfirst($row['status']) ?></span></td>
                         <td class="text-center">
                             <a href="?edit=<?= $row['id'] ?>" class="btn btn-action btn-primary me-1" title="Edit"><i class="fas fa-edit"></i></a>
                             <a href="?delete=<?= $row['id'] ?>" class="btn btn-action btn-danger" onclick="return confirm('Are you sure you want to delete this project?')" title="Delete"><i class="fas fa-trash"></i></a>
@@ -338,13 +307,7 @@ include 'header.php';
                     </tr>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <tr>
-                        <td colspan="6" class="text-center py-5 text-muted">
-                            <i class="fas fa-folder-open fa-3x mb-3 opacity-50"></i>
-                            <h5 class="fw-bold">No projects found</h5>
-                            <p>Click 'Add New Project' to create your first Dholera project.</p>
-                        </td>
-                    </tr>
+                    <tr><td colspan="6" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 opacity-50"></i><h5 class="fw-bold">No projects found</h5><p>Click 'Add New Project' to create your first Dholera project.</p></td></tr>
                 <?php endif; ?>
             </tbody>
         </table>
@@ -352,33 +315,20 @@ include 'header.php';
 </div>
 
 <script>
-const MAX_SIZE = 8 * 1024 * 1024; // 8MB
-
+const MAX_SIZE = 8 * 1024 * 1024;
 function checkImgSize(input) {
     const display = document.getElementById('imgNameDisplay');
     if (input.files && input.files[0]) {
-        if (input.files[0].size > MAX_SIZE) {
-            alert("❌ Error: Image is too large! Max limit is 8MB. Please compress it.");
-            input.value = ''; 
-            display.innerHTML = 'Recommended: 800x600px, Max 8MB';
-        } else {
-            display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>";
-        }
+        if (input.files[0].size > MAX_SIZE) { alert("❌ Error: Image is too large! Max limit is 8MB."); input.value = ''; display.innerHTML = 'Recommended: 800x600px, Max 8MB'; } 
+        else { display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>"; }
     }
 }
-
 function checkPdfSize(input) {
     const display = document.getElementById('pdfNameDisplay');
     if (input.files && input.files[0]) {
-        if (input.files[0].size > MAX_SIZE) {
-            alert("❌ Error: PDF is too large! Max limit is 8MB. Please compress it using iLovePDF.");
-            input.value = '';
-            display.innerHTML = 'Max 8MB (PDF only)';
-        } else {
-            display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>";
-        }
+        if (input.files[0].size > MAX_SIZE) { alert("❌ Error: PDF is too large! Max limit is 8MB. Please compress it."); input.value = ''; display.innerHTML = 'Max 8MB (PDF only)'; } 
+        else { display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>"; }
     }
 }
 </script>
-
 <?php include 'footer.php'; ?>
