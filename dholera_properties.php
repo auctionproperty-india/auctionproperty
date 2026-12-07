@@ -57,14 +57,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $image_url_path = $edit_mode ? ($proj['image_url'] ?? null) : null;
 
     // Image Upload (Supabase Cloud)
-    if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
-        $uploaded = uploadFileToCloud($_FILES['image'], 'dholera_images');
-        if ($uploaded) {
-            // अगर एडिट में पुरानी इमेज है, तो उसे डिलीट करें
-            if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
-            $image_url_path = $uploaded;
+    if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        if ($_FILES['image']['error'] === UPLOAD_ERR_OK) {
+            $img_ext = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
+            if (!in_array($img_ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                $upload_error .= "❌ Invalid image format. Only JPG, PNG, WEBP, GIF allowed.<br>";
+            } elseif ($_FILES['image']['size'] > 5 * 1024 * 1024) {
+                $upload_error .= "❌ Image too large. Max 5MB allowed.<br>";
+            } else {
+                $uploaded = uploadFileToCloud($_FILES['image'], 'dholera_images');
+                if ($uploaded) {
+                    if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
+                    $image_url_path = $uploaded;
+                } else {
+                    $upload_error .= "❌ Image upload failed. Check Supabase keys or server logs.<br>";
+                }
+            }
         } else {
-            $upload_error = "Image upload failed. Check Supabase keys.";
+            $upload_error .= "❌ Image upload error (Code: " . $_FILES['image']['error'] . "). File might be too large for PHP settings.<br>";
         }
     }
     
@@ -75,13 +85,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 
     // PDF Upload (Supabase Cloud)
-    if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
-        $uploaded = uploadFileToCloud($_FILES['pdf'], 'dholera_pdfs');
-        if ($uploaded) {
-            if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
-            $pdf_url_path = $uploaded;
+    if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] !== UPLOAD_ERR_NO_FILE) {
+        if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
+            $pdf_ext = strtolower(pathinfo($_FILES['pdf']['name'], PATHINFO_EXTENSION));
+            if ($pdf_ext !== 'pdf') {
+                $upload_error .= "❌ Invalid document format. Only PDF allowed.<br>";
+            } elseif ($_FILES['pdf']['size'] > 10 * 1024 * 1024) {
+                $upload_error .= "❌ PDF too large. Max 10MB allowed.<br>";
+            } else {
+                $uploaded = uploadFileToCloud($_FILES['pdf'], 'dholera_pdfs');
+                if ($uploaded) {
+                    if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
+                    $pdf_url_path = $uploaded;
+                } else {
+                    $upload_error .= "❌ PDF upload failed. Check Supabase keys or server logs.<br>";
+                }
+            }
         } else {
-            $upload_error = "PDF upload failed. Check Supabase keys.";
+            $upload_error .= "❌ PDF upload error (Code: " . $_FILES['pdf']['error'] . ").<br>";
         }
     }
 
@@ -93,17 +114,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     $action = $_POST['action'];
 
-    if ($action === 'add') {
-        $stmt = $pdo->prepare("INSERT INTO dholera_projects (title, description, pdf_url, image_url, status) VALUES (?, ?, ?, ?, ?)");
-        $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status]);
-        header("Location: dholera_properties.php?msg=added");
-        exit;
-    } elseif ($action === 'edit' && isset($_POST['id'])) {
-        $id = (int)$_POST['id'];
-        $stmt = $pdo->prepare("UPDATE dholera_projects SET title=?, description=?, pdf_url=?, image_url=?, status=? WHERE id=?");
-        $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status, $id]);
-        header("Location: dholera_properties.php?msg=updated");
-        exit;
+    // 🔥 अगर कोई अपलोड एरर नहीं है, तभी डेटाबेस में सेव करें
+    if (empty($upload_error)) {
+        if ($action === 'add') {
+            $stmt = $pdo->prepare("INSERT INTO dholera_projects (title, description, pdf_url, image_url, status) VALUES (?, ?, ?, ?, ?)");
+            $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status]);
+            header("Location: dholera_properties.php?msg=added");
+            exit;
+        } elseif ($action === 'edit' && isset($_POST['id'])) {
+            $id = (int)$_POST['id'];
+            $stmt = $pdo->prepare("UPDATE dholera_projects SET title=?, description=?, pdf_url=?, image_url=?, status=? WHERE id=?");
+            $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status, $id]);
+            header("Location: dholera_properties.php?msg=updated");
+            exit;
+        }
     }
 }
 
@@ -116,7 +140,6 @@ include 'header.php';
 ?>
 
 <style>
-    /* आपके properties.php जैसा ही डिज़ाइन */
     .page-header-compact { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
     .page-header-compact h1 { font-size: 1.3rem; font-weight: 800; margin: 0; color: #0f172a; }
     .page-header-compact .count-badge { background: #2563eb; color: #fff; font-size: 0.72rem; padding: 3px 10px; border-radius: 20px; font-weight: 700; margin-left: 6px; }
@@ -151,8 +174,12 @@ include 'header.php';
         </div>
     <?php endif; ?>
 
+    <!-- 🔥 यहाँ अपलोड एरर दिखेगा -->
     <?php if ($upload_error): ?>
-        <div class="alert alert-danger py-2 px-3" style="font-size:0.85rem;">⚠️ <?= htmlspecialchars($upload_error) ?></div>
+        <div class="alert alert-danger py-3 px-3 shadow-sm" style="font-size:0.9rem; border-radius:12px;">
+            <h6 class="fw-bold mb-1"><i class="fas fa-exclamation-triangle"></i> Upload Error!</h6>
+            <?= $upload_error ?>
+        </div>
     <?php endif; ?>
 
     <!-- ADD / EDIT FORM -->
@@ -171,19 +198,19 @@ include 'header.php';
                 <div class="row g-3">
                     <div class="col-md-8">
                         <label class="form-label fw-bold">Project Title *</label>
-                        <input type="text" name="title" class="form-control" required value="<?= $edit_mode ? htmlspecialchars($proj['title']) : '' ?>">
+                        <input type="text" name="title" class="form-control" required value="<?= htmlspecialchars($_POST['title'] ?? ($edit_mode ? $proj['title'] : '')) ?>">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Status</label>
                         <select name="status" class="form-control">
-                            <option value="active" <?= ($edit_mode && $proj['status'] == 'active') ? 'selected' : '' ?>>Active</option>
-                            <option value="inactive" <?= ($edit_mode && $proj['status'] == 'inactive') ? 'selected' : '' ?>>Inactive</option>
+                            <option value="active" <?= (($_POST['status'] ?? ($edit_mode ? $proj['status'] : '')) == 'active') ? 'selected' : '' ?>>Active</option>
+                            <option value="inactive" <?= (($_POST['status'] ?? ($edit_mode ? $proj['status'] : '')) == 'inactive') ? 'selected' : '' ?>>Inactive</option>
                         </select>
                     </div>
 
                     <div class="col-12">
                         <label class="form-label fw-bold">Description</label>
-                        <textarea name="description" class="form-control" rows="4"><?= $edit_mode ? htmlspecialchars($proj['description']) : '' ?></textarea>
+                        <textarea name="description" class="form-control" rows="4"><?= htmlspecialchars($_POST['description'] ?? ($edit_mode ? $proj['description'] : '')) ?></textarea>
                     </div>
 
                     <!-- Image Upload -->
@@ -192,14 +219,15 @@ include 'header.php';
                         <div class="custom-upload-box" onclick="document.getElementById('imgInput').click();">
                             <i class="fas fa-cloud-upload-alt fa-2x text-muted mb-2"></i>
                             <div class="fw-bold text-dark">Click to upload Image</div>
-                            <input type="file" name="image" id="imgInput" accept="image/*">
+                            <div class="small text-muted mt-1" id="imgNameDisplay">Max 5MB (JPG, PNG)</div>
+                            <input type="file" name="image" id="imgInput" accept="image/*" onchange="document.getElementById('imgNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
                         </div>
                         <?php if ($edit_mode && !empty($proj['image_url'])): ?>
                             <div class="mt-2 d-flex align-items-center gap-2 p-2 rounded border" style="background:#f0fdf4;">
                                 <img src="<?= htmlspecialchars($proj['image_url']) ?>" style="width:50px; height:50px; object-fit:cover; border-radius:6px;">
                                 <div class="form-check">
                                     <input type="checkbox" name="remove_image" value="1" class="form-check-input" id="rm_img">
-                                    <label class="form-check-label text-danger fw-bold small" for="rm_img">Remove Image</label>
+                                    <label class="form-check-label text-danger fw-bold small" for="rm_img">Remove Current Image</label>
                                 </div>
                             </div>
                         <?php endif; ?>
@@ -211,7 +239,8 @@ include 'header.php';
                         <div class="custom-upload-box" onclick="document.getElementById('pdfInput').click();">
                             <i class="fas fa-file-upload fa-2x text-muted mb-2"></i>
                             <div class="fw-bold text-dark">Click to upload PDF</div>
-                            <input type="file" name="pdf" id="pdfInput" accept=".pdf">
+                            <div class="small text-muted mt-1" id="pdfNameDisplay">Max 10MB (PDF only)</div>
+                            <input type="file" name="pdf" id="pdfInput" accept=".pdf" onchange="document.getElementById('pdfNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
                         </div>
                         <?php if ($edit_mode && !empty($proj['pdf_url'])): ?>
                             <div class="mt-2 d-flex align-items-center gap-2 p-2 rounded border" style="background:#fef2f2;">
