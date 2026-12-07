@@ -1,5 +1,14 @@
 <?php
 // ============================================================
+// 🔥 SERVER LIMIT FIX (सबसे ऊपर होना ज़रूरी है)
+// ============================================================
+ini_set('upload_max_filesize', '5M');
+ini_set('post_max_size', '6M');
+ini_set('memory_limit', '256M');
+ini_set('max_execution_time', '300');
+ini_set('max_input_time', '300');
+
+// ============================================================
 // 🗄️ Database Connection + Session Handler + 90-Day Lifetime Fix
 // ============================================================
 
@@ -220,7 +229,8 @@ if (!function_exists('uploadAnyFile')) {
         $ext  = strtolower(pathinfo($fileArray['name'], PATHINFO_EXTENSION));
         $mime = mime_content_type($tmp) ?: 'application/octet-stream';
 
-        if ($fileArray['size'] > 10 * 1024 * 1024) return ['error' => 'File too large (max 10MB)'];
+        // 🔥 यहाँ साइज़ 5MB कर दिया गया है
+        if ($fileArray['size'] > 5 * 1024 * 1024) return ['error' => 'File too large (max 5MB)'];
 
         $allowed_img = ['jpg','jpeg','png','webp','gif'];
         $allowed_doc = ['pdf','doc','docx'];
