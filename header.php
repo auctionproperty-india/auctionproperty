@@ -355,8 +355,8 @@ $current_imp_session = $is_impersonating ? session_id() : '';
         </a>
 
         <!-- 🔷 1. PROPERTIES -->
-        <div class="nav-section <?= in_array($current_page, ['properties.php','bulk_upload_properties.php','admin_user_properties.php']) ? 'open' : '' ?>">
-            <div class="nav-section-title <?= in_array($current_page, ['properties.php','bulk_upload_properties.php','admin_user_properties.php']) ? 'active' : '' ?>" onclick="toggleSection(this)">
+        <div class="nav-section <?= in_array($current_page, ['properties.php','bulk_upload_properties.php','admin_user_properties.php', 'dholera_properties.php']) ? 'open' : '' ?>">
+            <div class="nav-section-title <?= in_array($current_page, ['properties.php','bulk_upload_properties.php','admin_user_properties.php', 'dholera_properties.php']) ? 'active' : '' ?>" onclick="toggleSection(this)">
                 <i class="fas fa-building section-icon"></i>
                 <span>Properties</span>
                 <i class="fas fa-chevron-right section-arrow"></i>
@@ -367,7 +367,7 @@ $current_imp_session = $is_impersonating ? session_id() : '';
                     <a href="bulk_upload_properties.php" class="<?= $current_page == 'bulk_upload_properties.php' ? 'active' : '' ?>"><i class="fas fa-file-upload"></i> <span>Bulk Upload</span></a>
                 <?php endif; ?>
                 <a href="admin_user_properties.php" class="<?= $current_page == 'admin_user_properties.php' ? 'active' : '' ?>"><i class="fas fa-home"></i> <span>User Properties</span></a>
-                <a href="properties.php?filter_city=Dholera Smart City"><i class="fas fa-city"></i> <span>Dholera Properties</span></a>
+                <a href="dholera_properties.php" class="<?= $current_page == 'dholera_properties.php' ? 'active' : '' ?>"><i class="fas fa-city"></i> <span>Dholera Properties</span></a>
             </div>
         </div>
 
@@ -440,8 +440,8 @@ $current_imp_session = $is_impersonating ? session_id() : '';
         </div>
 
         <!-- 🔷 6. CONTENT & PAGES -->
-        <div class="nav-section <?= in_array($current_page, ['admin_pages.php','admin_navigation.php','admin_jobs.php','admin_social_links.php','admin_notification.php','admin_activity_logs.php','admin_kyc.php','support_admin.php']) ? 'open' : '' ?>">
-            <div class="nav-section-title <?= in_array($current_page, ['admin_pages.php','admin_navigation.php','admin_jobs.php','admin_social_links.php','admin_notification.php','admin_activity_logs.php','admin_kyc.php','support_admin.php']) ? 'active' : '' ?>" onclick="toggleSection(this)">
+        <div class="nav-section <?= in_array($current_page, ['admin_pages.php','admin_navigation.php','admin_social_links.php','admin_notification.php','admin_activity_logs.php','admin_kyc.php','support_admin.php']) ? 'open' : '' ?>">
+            <div class="nav-section-title <?= in_array($current_page, ['admin_pages.php','admin_navigation.php','admin_social_links.php','admin_notification.php','admin_activity_logs.php','admin_kyc.php','support_admin.php']) ? 'active' : '' ?>" onclick="toggleSection(this)">
                 <i class="fas fa-file-alt section-icon"></i><span>Content & Pages</span><i class="fas fa-chevron-right section-arrow"></i>
             </div>
             <div class="nav-section-items">
@@ -449,7 +449,7 @@ $current_imp_session = $is_impersonating ? session_id() : '';
                 <?php if ($is_super_admin): ?>
                     <a href="admin_navigation.php" class="<?= $current_page == 'admin_navigation.php' ? 'active' : '' ?>"><i class="fas fa-bars"></i> <span>Navigation Manager</span></a>
                 <?php endif; ?>
-                <a href="admin_jobs.php" class="<?= $current_page == 'admin_jobs.php' ? 'active' : '' ?>"><i class="fas fa-briefcase"></i> <span>Jobs / Interviews</span></a>
+                <!-- 🔥 ADMIN JOBS LINK REMOVED HERE -->
                 <a href="admin_social_links.php" class="<?= $current_page == 'admin_social_links.php' ? 'active' : '' ?>"><i class="fas fa-share-alt"></i> <span>Social Links</span></a>
                 <a href="admin_notification.php" class="<?= $current_page == 'admin_notification.php' ? 'active' : '' ?>"><i class="fas fa-bullhorn"></i> <span>Popup Notification</span><?php if (isset($notif_count) && $notif_count > 0): ?><span class="badge bg-danger ms-2"><?= $notif_count ?></span><?php endif; ?></a>
                 
@@ -541,6 +541,8 @@ $current_imp_session = $is_impersonating ? session_id() : '';
             <div class="nav-section-items">
                 <a href="user_dashboard.php?view=all&tab=auction" class="<?= (isset($_GET['tab']) && $_GET['tab'] == 'auction') ? 'active' : '' ?>"><i class="fas fa-gavel"></i> <span>Auction Properties</span></a>
                 <a href="user_dashboard.php?view=all&tab=customer" class="<?= (isset($_GET['tab']) && $_GET['tab'] == 'customer') ? 'active' : '' ?>"><i class="fas fa-home"></i> <span>Customer Properties</span></a>
+                <!-- 🔥 DHOLERA SMART CITY LINK ADDED HERE -->
+                <a href="user_dashboard.php?view=all&tab=dholera" class="<?= (isset($_GET['tab']) && $_GET['tab'] == 'dholera') ? 'active' : '' ?>"><i class="fas fa-city"></i> <span>Dholera Smart City</span></a>
                 <a href="user_dashboard.php?view=all&tab=exchange" class="<?= (isset($_GET['tab']) && $_GET['tab'] == 'exchange') ? 'active' : '' ?>"><i class="fas fa-exchange-alt"></i> <span>Exchange Properties</span></a>
             </div>
         </div>
@@ -579,7 +581,7 @@ $current_imp_session = $is_impersonating ? session_id() : '';
         <a href="support.php" class="<?= $current_page == 'support.php' ? 'active' : '' ?>"><i class="fas fa-headset"></i> <span>Support</span></a>
         <a href="user_properties.php" class="<?= $current_page == 'user_properties.php' ? 'active' : '' ?>"><i class="fas fa-home"></i> <span>My Properties</span></a>
         <a href="change_password.php" class="<?= $current_page == 'change_password.php' ? 'active' : '' ?>"><i class="fas fa-key"></i> <span>Change Password</span></a>
-        <a href="user_jobs.php" class="<?= $current_page == 'user_jobs.php' ? 'active' : '' ?>"><i class="fas fa-briefcase"></i> <span>Jobs / Interviews</span></a>
+        <!-- 🔥 USER JOBS LINK REMOVED HERE -->
     <?php endif; ?>
 
     <?php if ($is_impersonating): ?>
