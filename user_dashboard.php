@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 👤 User Dashboard – With 3 Filters & 12 Properties
+// 👤 User Dashboard – With Dholera Smart City Tab
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -113,6 +113,7 @@ if(!empty($search_date)) { $common_where .= " AND auction_date = ?"; $params[] =
 
 $auction_props = [];
 $all_props = [];
+$dholera_projects = []; // 🔥 Dholera Array
 $total_pages = 1;
 
 $total_today_display = 0;
@@ -165,6 +166,11 @@ if ($tab == 'auction') {
     $stmt = $pdo->prepare("SELECT *, 'customer' as source FROM user_properties WHERE status = 'approved' AND (listing_type = 'sale' OR listing_type IS NULL) $common_where ORDER BY id DESC LIMIT $limit OFFSET $offset");
     $stmt->execute($params);
     $all_props = $stmt->fetchAll();
+
+} elseif ($tab == 'dholera') {
+    // 🔥 DHOLERA PROJECTS FETCH
+    $stmt = $pdo->query("SELECT * FROM dholera_projects WHERE status = 'active' ORDER BY id DESC");
+    $dholera_projects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 } elseif ($tab == 'exchange') {
     $count_stmt = $pdo->prepare("SELECT COUNT(*) FROM user_properties WHERE status = 'approved' AND listing_type = 'exchange' $common_where");
@@ -320,7 +326,7 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     </div>
     <?php endif; ?>
     
-    <?php if ($view == 'all'): ?>
+    <?php if ($view == 'all' && $tab != 'dholera'): ?>
         <div class="search-box">
             <form method="GET" class="row g-3 align-items-center">
                 <input type="hidden" name="view" value="all">
@@ -355,6 +361,10 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     <ul class="nav nav-tabs mb-4">
         <li class="nav-item"><a class="nav-link <?= ($tab=='auction')?'active':'' ?>" href="?view=<?= $view ?>&tab=auction&city=<?= urlencode($search_city) ?>"><i class="fas fa-gavel me-2"></i>Auction <span class="badge-count"><?= $global_auction ?></span></a></li>
         <li class="nav-item"><a class="nav-link <?= ($tab=='customer')?'active':'' ?>" href="?view=<?= $view ?>&tab=customer&city=<?= urlencode($search_city) ?>"><i class="fas fa-home me-2"></i>Customer <span class="badge-count"><?= $global_customer ?></span></a></li>
+        
+        <!-- 🔥 DHOLERA TAB ADDED HERE -->
+        <li class="nav-item"><a class="nav-link <?= ($tab=='dholera')?'active':'' ?>" href="?view=<?= $view ?>&tab=dholera"><i class="fas fa-city me-2"></i>Dholera Smart City</a></li>
+        
         <li class="nav-item"><a class="nav-link <?= ($tab=='exchange')?'active':'' ?>" href="?view=<?= $view ?>&tab=exchange&city=<?= urlencode($search_city) ?>"><i class="fas fa-exchange-alt me-2"></i>Exchange <span class="badge-count"><?= $global_exchange ?></span></a></li>
     </ul>
 
@@ -400,6 +410,44 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
             <?= renderPagination($total_pages, $page, $pagination_params) ?>
         <?php else: ?>
             <div class="alert alert-light border text-center py-4 mb-4" style="border-radius:20px;"><p class="mb-0 text-muted fw-bold">📭 No <?= $time_filter ?> properties found</p></div>
+        <?php endif; ?>
+
+    <?php elseif ($tab == 'dholera'): ?>
+        <!-- 🔥 DHOLERA PROJECTS UI -->
+        <div class="d-flex justify-content-between align-items-center mb-4 mt-4">
+            <h5 class="fw-bold m-0"><i class="fas fa-city text-primary"></i> Dholera Smart City Projects</h5>
+            <?php if ($view == 'all'): ?><a href="user_dashboard.php" class="btn btn-outline-secondary fw-bold" style="border-radius:20px;"><i class="fas fa-arrow-left me-1"></i> Back to Dashboard</a><?php endif; ?>
+        </div>
+        
+        <?php if (count($dholera_projects) > 0): ?>
+            <div class="row">
+                <?php foreach ($dholera_projects as $proj): ?>
+                    <div class="col-md-6 col-xl-4 mb-4">
+                        <div class="card h-100" style="border-radius:20px; border:none; box-shadow:0 10px 25px rgba(0,0,0,0.1); overflow:hidden;">
+                            <?php if(!empty($proj['image_url'])): ?>
+                                <img src="<?= htmlspecialchars($proj['image_url']) ?>" class="card-img-top" style="height:200px; object-fit:cover;">
+                            <?php else: ?>
+                                <div style="height:200px; background:#e2e8f0; display:flex; align-items:center; justify-content:center; color:#64748b;">
+                                    <i class="fas fa-city fa-3x"></i>
+                                </div>
+                            <?php endif; ?>
+                            <div class="card-body p-4 d-flex flex-column">
+                                <h5 class="fw-bold mb-3"><?= htmlspecialchars($proj['title']) ?></h5>
+                                <p class="text-muted" style="font-size:0.9rem;"><?= nl2br(htmlspecialchars(substr($proj['description'] ?? '', 0, 100))) ?>...</p>
+                                <div class="mt-auto">
+                                    <?php if(!empty($proj['pdf_url'])): ?>
+                                        <a href="<?= htmlspecialchars($proj['pdf_url']) ?>" target="_blank" class="btn btn-primary w-100 fw-bold" style="border-radius:12px; background:#0f172a;">📄 View Project PDF</a>
+                                    <?php else: ?>
+                                        <button class="btn btn-secondary w-100 fw-bold" disabled>No PDF Available</button>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php else: ?>
+            <div class="alert alert-light border text-center py-5" style="border-radius:20px;"><h5 class="fw-bold">No Dholera Projects found</h5></div>
         <?php endif; ?>
 
     <?php else: ?>
