@@ -5,6 +5,7 @@ error_reporting(0);
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
+// सिक्योरिटी चेक
 if (!isset($_SESSION['user_id']) || ($_SESSION['role'] != 'admin' && $_SESSION['role'] != 'sub_admin')) {
     header("Location: login.php");
     exit;
@@ -14,50 +15,37 @@ $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 $upload_error = '';
 $msg = $_GET['msg'] ?? '';
 
-// ============================================================
-// 1. DELETE PROJECT
-// ============================================================
-if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
-    $delete_id = (int)$_GET['delete'];
-    $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
-    $stmt->execute([$delete_id]);
-    $row_to_del = $stmt->fetch();
+// 🔥 सर्वर लिमिट चेक 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && isset($_SERVER['CONTENT_LENGTH']) && $_SERVER['CONTENT_LENGTH'] > 0) {
+    $max_size = ini_get('post_max_size');
+    $upload_error = "❌ <b>File is too large!</b> Your server allows a maximum of <b>{$max_size}</b> at a time. Please compress your PDF or image and try again.";
+} 
+elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     
-    if ($row_to_del) {
-        if (!empty($row_to_del['pdf_url'])) deleteCloudFileByUrl($row_to_del['pdf_url']);
-        if (!empty($row_to_del['image_url'])) deleteCloudFileByUrl($row_to_del['image_url']);
-    }
-    $pdo->prepare("DELETE FROM dholera_projects WHERE id = ?")->execute([$delete_id]);
-    header("Location: dholera_properties.php?msg=deleted");
-    exit;
-}
-
-// ============================================================
-// 2. EDIT MODE SETUP
-// ============================================================
-$edit_mode = false;
-$proj = null;
-if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
-    $edit_id = (int)$_GET['edit'];
-    $stmt = $pdo->prepare("SELECT * FROM dholera_projects WHERE id = ?");
-    $stmt->execute([$edit_id]);
-    $proj = $stmt->fetch();
-    if ($proj) $edit_mode = true;
-}
-
-// ============================================================
-// 3. ADD / EDIT FORM SUBMISSION
-// ============================================================
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $title = trim($_POST['title'] ?? '');
     $description = trim($_POST['description'] ?? '');
     $status = trim($_POST['status'] ?? 'active');
     
-    // डिफ़ॉल्ट रूप से पुरानी फाइल्स को सेव रखें (अगर एडिट मोड है)
-    $pdf_url_path = $edit_mode ? ($proj['pdf_url'] ?? null) : null;
-    $image_url_path = $edit_mode ? ($proj['image_url'] ?? null) : null;
+    $edit_mode = (isset($_POST['action']) && $_POST['action'] === 'edit');
+    $id = $edit_mode ? (int)$_POST['id'] : 0;
+    
+    // डिफ़ॉल्ट रूप से पुरानी फाइल्स को सेव रखें 
+    $pdf_url_path = null;
+    $image_url_path = null;
 
+    if ($edit_mode) {
+        $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch();
+        if ($existing) {
+            $pdf_url_path = $existing['pdf_url'];
+            $image_url_path = $existing['image_url'];
+        }
+    }
+
+    // ============================================================
     // Image Upload
+    // ============================================================
     if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['image']['error'] === UPLOAD_ERR_OK) {
             $img_ext = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
@@ -68,16 +56,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             } else {
                 $uploaded = uploadFileToCloud($_FILES['image'], 'dholera_images');
                 if ($uploaded) {
-                    if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
+                    if ($edit_mode && !empty($image_url_path)) deleteCloudFileByUrl($image_url_path);
                     $image_url_path = $uploaded;
                 } else {
-                    $upload_error .= "❌ Image upload failed.<br>";
+                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
+                    $upload_error .= "❌ Image upload failed. Details: <code>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
         }
     }
     
+    // Remove Image explicitly
+    if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
+        if ($edit_mode && !empty($image_url_path)) deleteCloudFileByUrl($image_url_path);
+        $image_url_path = null;
+    }
+
+    // ============================================================
     // PDF Upload
+    // ============================================================
     if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
             $pdf_ext = strtolower(pathinfo($_FILES['pdf']['name'], PATHINFO_EXTENSION));
@@ -88,41 +85,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             } else {
                 $uploaded = uploadFileToCloud($_FILES['pdf'], 'dholera_pdfs');
                 if ($uploaded) {
-                    if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
+                    if ($edit_mode && !empty($pdf_url_path)) deleteCloudFileByUrl($pdf_url_path);
                     $pdf_url_path = $uploaded;
                 } else {
-                    $upload_error .= "❌ PDF upload failed.<br>";
+                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
+                    $upload_error .= "❌ PDF upload failed. Details: <code>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
+        } else {
+            $upload_error .= "❌ PDF upload error (Code: " . $_FILES['pdf']['error'] . "). File might be too large for server.<br>";
         }
     }
 
-    // Remove files explicitly
-    if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
-        if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
-        $image_url_path = null;
-    }
+    // Remove PDF explicitly
     if (isset($_POST['remove_pdf']) && $_POST['remove_pdf'] == '1') {
-        if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
+        if ($edit_mode && !empty($pdf_url_path)) deleteCloudFileByUrl($pdf_url_path);
         $pdf_url_path = null;
     }
 
-    $action = $_POST['action'];
-
+    // 🔥 अगर कोई अपलोड एरर नहीं है, तभी डेटाबेस में सेव करें
     if (empty($upload_error)) {
-        if ($action === 'add') {
+        if ($_POST['action'] === 'add') {
             $stmt = $pdo->prepare("INSERT INTO dholera_projects (title, description, pdf_url, image_url, status) VALUES (?, ?, ?, ?, ?)");
             $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status]);
             header("Location: dholera_properties.php?msg=added");
             exit;
-        } elseif ($action === 'edit' && isset($_POST['id'])) {
-            $id = (int)$_POST['id'];
+        } elseif ($_POST['action'] === 'edit' && $id > 0) {
             $stmt = $pdo->prepare("UPDATE dholera_projects SET title=?, description=?, pdf_url=?, image_url=?, status=? WHERE id=?");
             $stmt->execute([$title, $description, $pdf_url_path, $image_url_path, $status, $id]);
             header("Location: dholera_properties.php?msg=updated");
             exit;
         }
     }
+}
+
+// ============================================================
+// DELETE & FETCH
+// ============================================================
+if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
+    $delete_id = (int)$_GET['delete'];
+    $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
+    $stmt->execute([$delete_id]);
+    $row_to_del = $stmt->fetch();
+    if ($row_to_del) {
+        if (!empty($row_to_del['pdf_url'])) deleteCloudFileByUrl($row_to_del['pdf_url']);
+        if (!empty($row_to_del['image_url'])) deleteCloudFileByUrl($row_to_del['image_url']);
+    }
+    $pdo->prepare("DELETE FROM dholera_projects WHERE id = ?")->execute([$delete_id]);
+    header("Location: dholera_properties.php?msg=deleted");
+    exit;
+}
+
+$edit_mode = false;
+$proj = null;
+if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
+    $edit_id = (int)$_GET['edit'];
+    $stmt = $pdo->prepare("SELECT * FROM dholera_projects WHERE id = ?");
+    $stmt->execute([$edit_id]);
+    $proj = $stmt->fetch();
+    if ($proj) $edit_mode = true;
 }
 
 $projects = $pdo->query("SELECT * FROM dholera_projects ORDER BY id DESC")->fetchAll();
