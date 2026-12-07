@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 📢 Admin Notification Manager
+// 📢 Admin Notification Manager (Supabase Cloud Upload)
 // ============================================================
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
@@ -14,7 +14,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] != 'admin') {
 $message = '';
 $error = '';
 
-// Fetch existing notification (only one active at a time, but we'll manage the latest)
+// Fetch existing notification (latest one)
 $stmt = $pdo->query("SELECT * FROM admin_notifications ORDER BY id DESC LIMIT 1");
 $notification = $stmt->fetch();
 
@@ -23,25 +23,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $title = trim($_POST['title']);
     $message_text = trim($_POST['message']);
     $is_active = isset($_POST['is_active']) ? 1 : 0;
-    $image_url = $notification['image_url'] ?? ''; // keep old if not updated
+    
+    // पुरानी इमेज को डिफ़ॉल्ट रूप से सेव रखें
+    $image_url = $notification['image_url'] ?? ''; 
 
-    // Handle image upload
+    // 🔥 Image Upload to Supabase
     if (isset($_FILES['image']) && $_FILES['image']['error'] == 0) {
-        $upload_dir = 'uploads/admin_notifications/';
-        if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-        $ext = pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION);
-        $filename = 'notif_' . time() . '.' . $ext;
-        $target_path = $upload_dir . $filename;
-        if (move_uploaded_file($_FILES['image']['tmp_name'], $target_path)) {
-            $image_url = $target_path;
+        // Supabase पर अपलोड करें
+        $uploaded_url = uploadFileToCloud($_FILES['image'], 'admin_notifications');
+        
+        if ($uploaded_url) {
+            // अगर पुरानी इमेज क्लाउड में थी, तो उसे डिलीट करें
+            if (!empty($notification['image_url']) && strpos($notification['image_url'], 'http') === 0) {
+                deleteCloudFileByUrl($notification['image_url']);
+            }
+            $image_url = $uploaded_url;
         } else {
-            $error = "❌ Image upload failed.";
+            $err_detail = $GLOBALS['supabase_last_error'] ?? 'Check Supabase keys.';
+            $error = "❌ Cloud image upload failed. Details: " . htmlspecialchars($err_detail);
         }
     }
 
     if (empty($title)) {
         $error = "❌ Title is required.";
-    } else {
+    } elseif (empty($error)) {
         if ($notification) {
             // Update existing
             $update = $pdo->prepare("UPDATE admin_notifications SET title = ?, message = ?, image_url = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
@@ -53,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $insert->execute([$title, $message_text, $image_url, $is_active]);
             $message = "✅ Notification created successfully!";
         }
+        
         // Refresh data
         $stmt = $pdo->query("SELECT * FROM admin_notifications ORDER BY id DESC LIMIT 1");
         $notification = $stmt->fetch();
@@ -66,56 +72,76 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin – Notification Manager</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body>
-    <div class="container mt-5">
-        <h2><i class="fas fa-bullhorn me-2"></i>Manage Dashboard Popup Notification</h2>
-        <?php if($message): ?>
-            <div class="alert alert-success"><?= $message ?></div>
-        <?php endif; ?>
-        <?php if($error): ?>
-            <div class="alert alert-danger"><?= $error ?></div>
-        <?php endif; ?>
-        <div class="card p-4">
+<body class="bg-light">
+    <div class="container mt-5 mb-5">
+        <div class="card shadow-sm border-0 rounded-4 p-4">
+            <h3 class="mb-4 text-primary fw-bold"><i class="fas fa-bullhorn me-2"></i>Manage Dashboard Popup Notification</h3>
+            
+            <?php if($message): ?>
+                <div class="alert alert-success alert-dismissible fade show">
+                    <?= $message ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            <?php endif; ?>
+            
+            <?php if($error): ?>
+                <div class="alert alert-danger alert-dismissible fade show">
+                    <?= $error ?>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            <?php endif; ?>
+
             <form method="POST" enctype="multipart/form-data">
                 <div class="mb-3">
-                    <label class="form-label">Title *</label>
-                    <input type="text" name="title" class="form-control" value="<?= htmlspecialchars($notification['title'] ?? '') ?>" required>
+                    <label class="form-label fw-bold">Title <span class="text-danger">*</span></label>
+                    <input type="text" name="title" class="form-control form-control-lg bg-light" value="<?= htmlspecialchars($notification['title'] ?? '') ?>" required>
                 </div>
+                
                 <div class="mb-3">
-                    <label class="form-label">Message</label>
-                    <textarea name="message" class="form-control" rows="4"><?= htmlspecialchars($notification['message'] ?? '') ?></textarea>
+                    <label class="form-label fw-bold">Message</label>
+                    <textarea name="message" class="form-control bg-light" rows="4"><?= htmlspecialchars($notification['message'] ?? '') ?></textarea>
                 </div>
+                
                 <div class="mb-3">
-                    <label class="form-label">Image (optional)</label>
-                    <input type="file" name="image" class="form-control" accept="image/*">
+                    <label class="form-label fw-bold">Image (optional)</label>
+                    <input type="file" name="image" class="form-control bg-light" accept="image/*">
+                    <small class="text-muted">JPG, PNG, WEBP (Max 5MB) - Saved to Cloud</small>
+                    
                     <?php if(!empty($notification['image_url'])): ?>
-                        <div class="mt-2">
-                            <img src="<?= htmlspecialchars($notification['image_url']) ?>" style="max-height:150px; border-radius:8px;">
-                            <small class="d-block text-muted">Current image (upload new to replace)</small>
+                        <div class="mt-3 p-3 bg-white border rounded-3 d-inline-block">
+                            <img src="<?= htmlspecialchars($notification['image_url']) ?>" style="max-height:120px; border-radius:8px; object-fit:cover;">
+                            <div class="small text-muted mt-2"><i class="fas fa-cloud"></i> Current Image (Upload new to replace)</div>
                         </div>
                     <?php endif; ?>
                 </div>
-                <div class="mb-3 form-check">
+                
+                <div class="mb-4 form-check form-switch">
                     <input type="checkbox" name="is_active" class="form-check-input" id="activeCheck" <?= (isset($notification['is_active']) && $notification['is_active']) ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="activeCheck">Active (show on user dashboard)</label>
+                    <label class="form-check-label fw-bold text-dark" for="activeCheck">Active (Show on user dashboard)</label>
                 </div>
-                <button type="submit" class="btn btn-primary">Save Notification</button>
-                <a href="admin_dashboard.php" class="btn btn-secondary">Back to Dashboard</a>
+                
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary px-4 fw-bold"><i class="fas fa-save me-1"></i> Save Notification</button>
+                    <a href="admin_dashboard.php" class="btn btn-outline-secondary fw-bold">Back to Dashboard</a>
+                </div>
             </form>
         </div>
-        <div class="mt-3">
-            <p><strong>Preview:</strong></p>
+
+        <!-- Preview Section -->
+        <div class="mt-4">
+            <h5 class="fw-bold text-muted"><i class="fas fa-eye me-1"></i> Live Preview:</h5>
             <?php if($notification && $notification['is_active']): ?>
-                <div class="alert alert-info">
-                    <h5><?= htmlspecialchars($notification['title']) ?></h5>
-                    <p><?= nl2br(htmlspecialchars($notification['message'] ?? '')) ?></p>
+                <div class="alert alert-info border-2 shadow-sm rounded-4 mt-2">
+                    <h4 class="fw-bold text-dark"><?= htmlspecialchars($notification['title']) ?></h4>
+                    <p class="mb-3"><?= nl2br(htmlspecialchars($notification['message'] ?? '')) ?></p>
                     <?php if(!empty($notification['image_url'])): ?>
-                        <img src="<?= htmlspecialchars($notification['image_url']) ?>" style="max-height:200px; border-radius:8px;">
+                        <img src="<?= htmlspecialchars($notification['image_url']) ?>" style="max-height:250px; width:100%; object-fit:cover; border-radius:12px;">
                     <?php endif; ?>
                 </div>
             <?php else: ?>
-                <div class="alert alert-secondary">No active notification.</div>
+                <div class="alert alert-secondary mt-2">No active notification.</div>
             <?php endif; ?>
         </div>
     </div>
