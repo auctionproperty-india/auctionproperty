@@ -1090,4 +1090,53 @@ function canUserViewProperty($pdo, $user_id, $property_city) {
     }
     return false;
 }
+// 🔥 Base64 Upload Bypass
+if (!function_exists('uploadBase64ToCloud')) {
+    function uploadBase64ToCloud($base64_string, $folder = 'general') {
+        $cfg = getSupabaseConfig();
+        if (empty($cfg['key'])) return false;
+
+        if (preg_match('/^data:(.*?);base64,/', $base64_string, $type)) {
+            $base64_string = substr($base64_string, strpos($base64_string, ',') + 1);
+            $type = strtolower($type[1]); 
+            if (!in_array($type, ['image/jpeg', 'image/png', 'application/pdf', 'image/webp', 'image/gif'])) {
+                return false;
+            }
+            $data = base64_decode($base64_string);
+            if ($data === false) return false;
+        } else {
+            return false;
+        }
+
+        $ext = 'jpg';
+        if ($type == 'application/pdf') $ext = 'pdf';
+        elseif ($type == 'image/png') $ext = 'png';
+        elseif ($type == 'image/webp') $ext = 'webp';
+        elseif ($type == 'image/gif') $ext = 'gif';
+
+        $filename = time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        $filepath = trim($folder, '/') . '/' . $filename;
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $cfg['url'] . '/storage/v1/object/' . $cfg['bucket'] . '/' . $filepath);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'POST');
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Authorization: Bearer ' . $cfg['key'],
+            'apikey: ' . $cfg['key'],
+            'Content-Type: ' . $type,
+            'x-upsert: true'
+        ]);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
+        $response = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if (in_array($code, [200, 201, 204])) {
+            return $cfg['url'] . '/storage/v1/object/public/' . $cfg['bucket'] . '/' . $filepath;
+        }
+        error_log("uploadBase64ToCloud FAILED: HTTP $code - $response");
+        return false;
+    }
+}
 ?>
