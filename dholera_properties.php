@@ -70,11 +70,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
                     $image_url_path = $uploaded;
                 } else {
-                    $upload_error .= "❌ Image upload failed. Check Supabase keys or server logs.<br>";
+                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
+                    $upload_error .= "❌ Image upload failed. Details: <code style='color:red;'>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
         } else {
-            $upload_error .= "❌ Image upload error (Code: " . $_FILES['image']['error'] . "). File might be too large for PHP settings.<br>";
+            $upload_error .= "❌ Image upload error (Code: " . $_FILES['image']['error'] . ").<br>";
         }
     }
     
@@ -98,7 +99,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
                     $pdf_url_path = $uploaded;
                 } else {
-                    $upload_error .= "❌ PDF upload failed. Check Supabase keys or server logs.<br>";
+                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
+                    $upload_error .= "❌ PDF upload failed. Details: <code style='color:red;'>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
         } else {
