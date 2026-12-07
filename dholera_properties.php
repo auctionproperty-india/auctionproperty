@@ -14,13 +14,8 @@ $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 $upload_error = '';
 $msg = $_GET['msg'] ?? '';
 
-// सर्वर लिमिट चेक
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && isset($_SERVER['CONTENT_LENGTH']) && $_SERVER['CONTENT_LENGTH'] > 0) {
-    $max_size = ini_get('post_max_size');
-    $upload_error = "❌ <b>File is too large!</b> Your server allows a maximum of <b>{$max_size}</b> at a time. Please compress your PDF or image and try again.";
-} 
-elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    
+// ADD / EDIT FORM SUBMISSION
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $title = trim($_POST['title'] ?? '');
     $description = trim($_POST['description'] ?? '');
     $status = trim($_POST['status'] ?? 'active');
@@ -28,7 +23,6 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $edit_mode = (isset($_POST['action']) && $_POST['action'] === 'edit');
     $id = $edit_mode ? (int)$_POST['id'] : 0;
     
-    // डिफ़ॉल्ट रूप से पुरानी फाइल्स को सेव रखें 
     $pdf_url_path = null;
     $image_url_path = null;
 
@@ -42,63 +36,39 @@ elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
-    // Image Upload
-    if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
-        if ($_FILES['image']['error'] === UPLOAD_ERR_OK) {
-            $img_ext = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
-            if (!in_array($img_ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
-                $upload_error .= "❌ Invalid image format. Only JPG, PNG, WEBP, GIF allowed.<br>";
-            } elseif ($_FILES['image']['size'] > 8 * 1024 * 1024) {
-                $upload_error .= "❌ Image too large. Max 8MB allowed.<br>";
-            } else {
-                $uploaded = uploadFileToCloud($_FILES['image'], 'dholera_images');
-                if ($uploaded) {
-                    if ($edit_mode && !empty($image_url_path)) deleteCloudFileByUrl($image_url_path);
-                    $image_url_path = $uploaded;
-                } else {
-                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
-                    $upload_error .= "❌ Image upload failed. Details: <code>" . htmlspecialchars($err_detail) . "</code><br>";
-                }
-            }
+    // 🔥 Image Upload (Base64 Bypass)
+    if (isset($_POST['image_base64']) && !empty($_POST['image_base64'])) {
+        $uploaded = uploadBase64ToCloud($_POST['image_base64'], 'dholera_images');
+        if ($uploaded) {
+            if ($edit_mode && !empty($image_url_path)) deleteCloudFileByUrl($image_url_path);
+            $image_url_path = $uploaded;
+        } else {
+            $upload_error .= "❌ Image upload failed.<br>";
         }
     }
     
-    // Remove Image explicitly
     if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
         if ($edit_mode && !empty($image_url_path)) deleteCloudFileByUrl($image_url_path);
         $image_url_path = null;
     }
 
-    // PDF Upload
-    if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] !== UPLOAD_ERR_NO_FILE) {
-        if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
-            $pdf_ext = strtolower(pathinfo($_FILES['pdf']['name'], PATHINFO_EXTENSION));
-            if ($pdf_ext !== 'pdf') {
-                $upload_error .= "❌ Invalid document format. Only PDF allowed.<br>";
-            } elseif ($_FILES['pdf']['size'] > 8 * 1024 * 1024) {
-                $upload_error .= "❌ PDF too large. Max 8MB allowed.<br>";
-            } else {
-                $uploaded = uploadFileToCloud($_FILES['pdf'], 'dholera_pdfs');
-                if ($uploaded) {
-                    if ($edit_mode && !empty($pdf_url_path)) deleteCloudFileByUrl($pdf_url_path);
-                    $pdf_url_path = $uploaded;
-                } else {
-                    $err_detail = $GLOBALS['supabase_last_error'] ?? 'Unknown error';
-                    $upload_error .= "❌ PDF upload failed. Details: <code>" . htmlspecialchars($err_detail) . "</code><br>";
-                }
-            }
+    // 🔥 PDF Upload (Base64 Bypass)
+    if (isset($_POST['pdf_base64']) && !empty($_POST['pdf_base64'])) {
+        $uploaded = uploadBase64ToCloud($_POST['pdf_base64'], 'dholera_pdfs');
+        if ($uploaded) {
+            if ($edit_mode && !empty($pdf_url_path)) deleteCloudFileByUrl($pdf_url_path);
+            $pdf_url_path = $uploaded;
         } else {
-            $upload_error .= "❌ PDF upload error (Code: " . $_FILES['pdf']['error'] . "). File might be too large for server.<br>";
+            $upload_error .= "❌ PDF upload failed.<br>";
         }
     }
 
-    // Remove PDF explicitly
     if (isset($_POST['remove_pdf']) && $_POST['remove_pdf'] == '1') {
         if ($edit_mode && !empty($pdf_url_path)) deleteCloudFileByUrl($pdf_url_path);
         $pdf_url_path = null;
     }
 
-    // 🔥 अगर कोई अपलोड एरर नहीं है, तभी डेटाबेस में सेव करें
+    // Save to Database
     if (empty($upload_error)) {
         if ($_POST['action'] === 'add') {
             $stmt = $pdo->prepare("INSERT INTO dholera_projects (title, description, pdf_url, image_url, status) VALUES (?, ?, ?, ?, ?)");
@@ -145,7 +115,7 @@ include 'header.php';
 ?>
 
 <style>
-    /* ... (यहाँ अपनी पुरानी CSS वैसी ही रखें) ... */
+    /* पुरानी CSS वैसी ही रहेगी */
     .page-header-compact { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
     .page-header-compact h1 { font-size: 1.4rem; font-weight: 800; margin: 0; color: #0f172a; }
     .page-header-compact .count-badge { background: linear-gradient(135deg, #1e3a8a, #3b82f6); color: #fff; font-size: 0.8rem; padding: 4px 12px; border-radius: 20px; font-weight: 700; margin-left: 10px; }
@@ -193,7 +163,8 @@ include 'header.php';
             <h5><i class="fas fa-<?= $edit_mode ? 'edit' : 'plus' ?> me-2"></i> <?= $edit_mode ? 'Edit Dholera Project' : 'Add New Dholera Project' ?></h5>
         </div>
         <div class="card-body p-4 p-md-5">
-            <form method="POST" enctype="multipart/form-data" id="projectForm">
+            <!-- 🔥 यहाँ id="projectForm" ज़रूरी है -->
+            <form method="POST" id="projectForm">
                 <input type="hidden" name="action" value="<?= $edit_mode ? 'edit' : 'add' ?>">
                 <?php if ($edit_mode): ?>
                     <input type="hidden" name="id" value="<?= $proj['id'] ?>">
@@ -217,17 +188,18 @@ include 'header.php';
                         <textarea name="description" class="form-control bg-light" rows="5" style="border-radius: 12px; font-size: 0.95rem; line-height: 1.6;"><?= htmlspecialchars($_POST['description'] ?? ($edit_mode ? $proj['description'] : '')) ?></textarea>
                     </div>
 
+                    <!-- Image Upload -->
                     <div class="col-md-6">
                         <label class="form-label fw-bold text-primary"><i class="fas fa-image me-1"></i> Cover Image (Thumbnail)</label>
                         <div class="custom-upload-box" onclick="document.getElementById('imgInput').click();">
                             <i class="fas fa-cloud-upload-alt fa-3x text-primary mb-3"></i>
                             <div class="fw-bold text-dark fs-6">Click to upload Image</div>
-                            <div class="small text-muted mt-1" id="imgNameDisplay">Recommended: 800x600px, Max 8MB</div>
-                            <input type="file" name="image" id="imgInput" accept="image/*" onchange="checkImgSize(this)">
+                            <div class="small text-muted mt-1" id="imgNameDisplay">Max 5MB</div>
+                            <input type="file" name="image" id="imgInput" accept="image/*" onchange="document.getElementById('imgNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
                         </div>
                         <?php if ($edit_mode && !empty($proj['image_url'])): ?>
                             <div class="mt-3 d-flex align-items-center gap-3 p-3 rounded-3" style="background:#f0fdf4; border: 1px solid #bbf7d0;">
-                                <img src="<?= htmlspecialchars($proj['image_url']) ?>" style="width:60px; height:60px; object-fit:cover; border-radius:8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+                                <img src="<?= htmlspecialchars($proj['image_url']) ?>" style="width:60px; height:60px; object-fit:cover; border-radius:8px;">
                                 <div class="form-check">
                                     <input type="checkbox" name="remove_image" value="1" class="form-check-input" id="rm_img">
                                     <label class="form-check-label text-danger fw-bold small" for="rm_img">Remove Current Image</label>
@@ -236,13 +208,14 @@ include 'header.php';
                         <?php endif; ?>
                     </div>
 
+                    <!-- PDF Upload -->
                     <div class="col-md-6">
                         <label class="form-label fw-bold text-danger"><i class="fas fa-file-pdf me-1"></i> Project Brochure (PDF)</label>
                         <div class="custom-upload-box" onclick="document.getElementById('pdfInput').click();">
                             <i class="fas fa-file-pdf fa-3x text-danger mb-3"></i>
                             <div class="fw-bold text-dark fs-6">Click to upload PDF</div>
-                            <div class="small text-muted mt-1" id="pdfNameDisplay">Max 8MB (PDF only)</div>
-                            <input type="file" name="pdf" id="pdfInput" accept=".pdf" onchange="checkPdfSize(this)">
+                            <div class="small text-muted mt-1" id="pdfNameDisplay">Max 5MB</div>
+                            <input type="file" name="pdf" id="pdfInput" accept=".pdf" onchange="document.getElementById('pdfNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
                         </div>
                         <?php if ($edit_mode && !empty($proj['pdf_url'])): ?>
                             <div class="mt-3 d-flex align-items-center gap-3 p-3 rounded-3" style="background:#fef2f2; border: 1px solid #fecaca;">
@@ -287,7 +260,7 @@ include 'header.php';
                         <td class="fw-bold text-primary">#<?= $row['id'] ?></td>
                         <td>
                             <?php if($row['image_url']): ?>
-                                <img src="<?= htmlspecialchars($row['image_url']) ?>" style="width:70px; height:50px; object-fit:cover; border-radius:8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                                <img src="<?= htmlspecialchars($row['image_url']) ?>" style="width:70px; height:50px; object-fit:cover; border-radius:8px;">
                             <?php else: ?><span class="badge bg-secondary py-2 px-3 rounded-pill">No Image</span><?php endif; ?>
                         </td>
                         <td>
@@ -307,28 +280,65 @@ include 'header.php';
                     </tr>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <tr><td colspan="6" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 opacity-50"></i><h5 class="fw-bold">No projects found</h5><p>Click 'Add New Project' to create your first Dholera project.</p></td></tr>
+                    <tr><td colspan="6" class="text-center py-5 text-muted"><i class="fas fa-folder-open fa-3x mb-3 opacity-50"></i><h5 class="fw-bold">No projects found</h5></td></tr>
                 <?php endif; ?>
             </tbody>
         </table>
     </div>
 </div>
 
+<!-- 🔥 यह स्क्रिप्ट 2MB लिमिट को बायपास करेगी -->
 <script>
-const MAX_SIZE = 8 * 1024 * 1024;
-function checkImgSize(input) {
-    const display = document.getElementById('imgNameDisplay');
-    if (input.files && input.files[0]) {
-        if (input.files[0].size > MAX_SIZE) { alert("❌ Error: Image is too large! Max limit is 8MB."); input.value = ''; display.innerHTML = 'Recommended: 800x600px, Max 8MB'; } 
-        else { display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>"; }
+document.getElementById('projectForm').addEventListener('submit', async function(e) {
+    e.preventDefault(); // डिफ़ॉल्ट सबमिट रोकें
+    const form = this;
+    const submitBtn = document.getElementById('submitBtn');
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading... Please wait...';
+
+    const formData = new FormData(form);
+
+    // PDF को Base64 में बदलें
+    const pdfInput = document.getElementById('pdfInput');
+    if (pdfInput.files.length > 0) {
+        const pdfBase64 = await toBase64(pdfInput.files[0]);
+        formData.append('pdf_base64', pdfBase64);
     }
-}
-function checkPdfSize(input) {
-    const display = document.getElementById('pdfNameDisplay');
-    if (input.files && input.files[0]) {
-        if (input.files[0].size > MAX_SIZE) { alert("❌ Error: PDF is too large! Max limit is 8MB. Please compress it."); input.value = ''; display.innerHTML = 'Max 8MB (PDF only)'; } 
-        else { display.innerHTML = "<span class='text-success fw-bold'><i class='fas fa-check-circle'></i> " + input.files[0].name + "</span>"; }
+
+    // Image को Base64 में बदलें
+    const imgInput = document.getElementById('imgInput');
+    if (imgInput.files.length > 0) {
+        const imgBase64 = await toBase64(imgInput.files[0]);
+        formData.append('image_base64', imgBase64);
     }
+
+    // AJAX से भेजें
+    try {
+        const response = await fetch(window.location.href, {
+            method: 'POST',
+            body: formData
+        });
+        // रीडायरेक्ट हैंडल करें
+        if (response.redirected) {
+            window.location.href = response.url;
+        } else {
+            window.location.reload();
+        }
+    } catch (error) {
+        alert('Upload failed. Please check internet connection.');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i class="fas fa-save me-2"></i> Publish Project';
+    }
+});
+
+function toBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+    });
 }
 </script>
+
 <?php include 'footer.php'; ?>
