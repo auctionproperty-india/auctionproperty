@@ -355,6 +355,12 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     .premium-modal .modal-content { background: linear-gradient(145deg, #0b1120, #1a2332); border: 2px solid rgba(255, 215, 0, 0.3); border-radius: 32px; color: #fff; }
     .premium-modal .modal-title { font-size: 1.5rem; font-weight: 800; color: #fbbf24; }
     .premium-modal .btn-gold { background: linear-gradient(135deg, #fbbf24, #f59e0b); border: none; color: #0f172a; font-weight: 700; padding: 10px 30px; border-radius: 50px; }
+
+    /* Dholera Project Card Custom Scrollbar */
+    .dholera-desc::-webkit-scrollbar { width: 6px; }
+    .dholera-desc::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
+    .dholera-desc::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    .dholera-desc::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 </style>
 
 <div class="container-fluid mt-2">
@@ -498,31 +504,52 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
 
     <?php elseif ($tab == 'dholera'): ?>
         <!-- 🔥 DHOLERA PROJECTS UI -->
-        <div class="d-flex justify-content-between align-items-center mb-4 mt-4">
-            <h5 class="fw-bold m-0"><i class="fas fa-city text-primary"></i> Dholera Smart City Projects</h5>
-            <?php if ($view == 'all'): ?><a href="user_dashboard.php" class="btn btn-outline-secondary fw-bold" style="border-radius:20px;"><i class="fas fa-arrow-left me-1"></i> Back to Dashboard</a><?php endif; ?>
+        <div class="d-flex justify-content-between align-items-center mb-4 mt-2">
+            <h5 class="fw-bold m-0" style="font-size: 1.5rem;"><i class="fas fa-city text-primary me-2"></i> Dholera Smart City Projects</h5>
+            <?php if ($view == 'all'): ?><a href="user_dashboard.php" class="btn btn-outline-secondary fw-bold rounded-pill px-4"><i class="fas fa-arrow-left me-1"></i> Back to Dashboard</a><?php endif; ?>
         </div>
         
         <?php if (count($dholera_projects) > 0): ?>
-            <div class="row">
+            <div class="row g-4">
                 <?php foreach ($dholera_projects as $proj): ?>
-                    <div class="col-md-6 col-xl-4 mb-4">
-                        <div class="card h-100" style="border-radius:20px; border:none; box-shadow:0 10px 25px rgba(0,0,0,0.1); overflow:hidden;">
-                            <?php if(!empty($proj['image_url'])): ?>
-                                <img src="<?= htmlspecialchars($proj['image_url']) ?>" class="card-img-top" style="height:200px; object-fit:cover;">
-                            <?php else: ?>
-                                <div style="height:200px; background:#e2e8f0; display:flex; align-items:center; justify-content:center; color:#64748b;">
-                                    <i class="fas fa-city fa-3x"></i>
-                                </div>
-                            <?php endif; ?>
+                    <div class="col-md-6 col-xl-4">
+                        <!-- प्रीमियम कार्ड डिज़ाइन -->
+                        <div class="card h-100 border-0 shadow-lg" style="border-radius: 24px; overflow: hidden; transition: transform 0.3s; background: #ffffff;">
+                            
+                            <!-- इमेज सेक्शन -->
+                            <div style="position: relative;">
+                                <?php if(!empty($proj['image_url'])): ?>
+                                    <img src="<?= htmlspecialchars($proj['image_url']) ?>" class="card-img-top" style="height:220px; object-fit:cover;">
+                                <?php else: ?>
+                                    <div style="height:220px; background: linear-gradient(135deg, #e2e8f0, #f1f5f9); display:flex; align-items:center; justify-content:center; color:#94a3b8;">
+                                        <i class="fas fa-city fa-4x"></i>
+                                    </div>
+                                <?php endif; ?>
+                                <!-- गोल्डन बैज -->
+                                <span style="position: absolute; top: 15px; right: 15px; background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #0f172a; padding: 6px 14px; border-radius: 20px; font-size: 0.75rem; font-weight: 800; box-shadow: 0 4px 10px rgba(251, 191, 36, 0.4);">
+                                    🌟 Premium
+                                </span>
+                            </div>
+
+                            <!-- डिटेल्स सेक्शन -->
                             <div class="card-body p-4 d-flex flex-column">
-                                <h5 class="fw-bold mb-3"><?= htmlspecialchars($proj['title']) ?></h5>
-                                <p class="text-muted" style="font-size:0.9rem;"><?= nl2br(htmlspecialchars(substr($proj['description'] ?? '', 0, 100))) ?>...</p>
+                                <h5 class="fw-bold mb-3" style="color: #0f172a; line-height: 1.4; font-size: 1.2rem;"><?= htmlspecialchars($proj['title']) ?></h5>
+                                
+                                <!-- 🔥 पूरी डिस्क्रिप्शन (Read More की तरह scrollable) -->
+                                <div class="text-muted mb-4 dholera-desc" style="font-size: 0.95rem; line-height: 1.7; max-height: 120px; overflow-y: auto; padding-right: 5px;">
+                                    <?= nl2br(htmlspecialchars($proj['description'] ?? 'No description available.')) ?>
+                                </div>
+                                
+                                <!-- बटन -->
                                 <div class="mt-auto">
                                     <?php if(!empty($proj['pdf_url'])): ?>
-                                        <a href="<?= htmlspecialchars($proj['pdf_url']) ?>" target="_blank" class="btn btn-primary w-100 fw-bold" style="border-radius:12px; background:#0f172a;">📄 View Project PDF</a>
+                                        <a href="<?= htmlspecialchars($proj['pdf_url']) ?>" target="_blank" class="btn w-100 fw-bold py-2 shadow-sm" style="border-radius: 12px; background: #0f172a; color: #fbbf24; font-size: 1rem;">
+                                            <i class="fas fa-file-pdf me-2"></i> View Project Brochure
+                                        </a>
                                     <?php else: ?>
-                                        <button class="btn btn-secondary w-100 fw-bold" disabled>No PDF Available</button>
+                                        <button class="btn btn-light w-100 fw-bold py-2 border" style="border-radius: 12px; color: #94a3b8;" disabled>
+                                            <i class="fas fa-file-pdf me-2"></i> Brochure Not Available
+                                        </button>
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -531,10 +558,10 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
                 <?php endforeach; ?>
             </div>
         <?php else: ?>
-            <div class="alert alert-light border text-center py-5" style="border-radius:20px;">
-                <i class="fas fa-city fa-3x text-muted mb-3"></i>
-                <h5 class="fw-bold">No Dholera Projects found</h5>
-                <p class="text-muted">Check back later for new updates!</p>
+            <div class="alert alert-light border text-center py-5 shadow-sm" style="border-radius:24px;">
+                <i class="fas fa-city fa-4x text-muted mb-3 opacity-50"></i>
+                <h4 class="fw-bold text-dark">No Dholera Projects Found</h4>
+                <p class="text-muted mb-0">Our team is currently updating the projects. Please check back later!</p>
             </div>
         <?php endif; ?>
 
