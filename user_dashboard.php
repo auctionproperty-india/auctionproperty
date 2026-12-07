@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 👤 User Dashboard – With Dholera Smart City Tab
+// 👤 User Dashboard – With Luxury Tabs & Dholera Smart City
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -262,6 +262,83 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
 ?>
 
 <style>
+    /* ============================================================
+       🔥 LUXURY PREMIUM TABS CSS 🔥
+    ============================================================ */
+    .luxury-tabs-container {
+        background: #ffffff;
+        padding: 10px;
+        border-radius: 20px;
+        box-shadow: 0 10px 30px -10px rgba(0,0,0,0.08);
+        display: flex;
+        gap: 10px;
+        border: 1px solid #e2e8f0;
+        margin-bottom: 30px;
+        flex-wrap: wrap;
+    }
+    
+    .luxury-tabs-container .nav-link {
+        border-radius: 14px;
+        padding: 14px 28px;
+        font-weight: 700;
+        color: #475569;
+        transition: all 0.3s ease;
+        border: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 1.05rem;
+        background: transparent;
+        text-decoration: none;
+    }
+    
+    .luxury-tabs-container .nav-link i {
+        font-size: 1.2rem;
+        transition: 0.3s;
+    }
+    
+    .luxury-tabs-container .nav-link:hover {
+        background: #f8fafc;
+        color: #1e3a8a;
+        transform: translateY(-2px);
+    }
+    
+    .luxury-tabs-container .nav-link.active {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+        color: #ffffff;
+        box-shadow: 0 8px 25px rgba(30, 58, 138, 0.35);
+        transform: translateY(-2px);
+    }
+    
+    .luxury-tabs-container .nav-link.active i {
+        color: #fbbf24;
+        text-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+    }
+
+    .luxury-tabs-container .badge-count {
+        background: #e2e8f0;
+        color: #0f172a;
+        font-size: 0.75rem;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-weight: 800;
+        margin-left: 8px;
+        transition: 0.3s;
+    }
+
+    .luxury-tabs-container .nav-link.active .badge-count {
+        background: #fbbf24;
+        color: #0f172a;
+        box-shadow: 0 2px 10px rgba(251, 191, 36, 0.4);
+    }
+
+    @media (max-width: 768px) {
+        .luxury-tabs-container { border-radius: 16px; padding: 6px; gap: 6px; }
+        .luxury-tabs-container .nav-link { padding: 10px 16px; font-size: 0.9rem; flex-grow: 1; justify-content: center; }
+        .luxury-tabs-container .nav-link i { font-size: 1rem; }
+    }
+
+    /* Search Box */
     .search-box { background:#ffffff; padding:20px 25px; border-radius:20px; box-shadow:0 10px 30px -10px rgba(0,0,0,0.08); border:1px solid #e2e8f0; margin-bottom:20px; }
     .search-box .form-control { border:none; background:#f1f5f9; border-radius:16px; padding:12px 20px; font-size:0.95rem; }
     .search-box .btn-primary { border-radius:20px; padding:12px 30px; background:linear-gradient(135deg, #1e3a8a, #2563eb); border:none; font-weight:600; }
@@ -272,10 +349,7 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     .type-panel-header { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; font-size: 0.75rem; color: #64748b; font-weight: 700; display: flex; justify-content: space-between; }
     .type-checkbox-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; cursor: pointer; font-size: 0.88rem; }
     .type-checkbox-item.checked { background: #eff6ff; font-weight: 700; color: #1e40af; }
-    .nav-tabs .nav-link { font-weight:600; color:#475569; border: none; padding:12px 20px; }
-    .nav-tabs .nav-link.active { background: transparent; border-bottom: 3px solid #2563eb; color: #2563eb; }
-    .nav-tabs .nav-link .badge-count { background: #e2e8f0; color: #1e293b; font-size: 0.7rem; padding: 2px 10px; border-radius: 30px; margin-left: 8px; font-weight: 700; }
-    .nav-tabs .nav-link.active .badge-count { background: #2563eb; color: #ffffff; }
+    
     .section-title { font-weight: 800; color: #0f172a; margin-bottom: 20px; font-size: 1.2rem; }
     .section-title i { margin-right: 10px; }
     .premium-modal .modal-content { background: linear-gradient(145deg, #0b1120, #1a2332); border: 2px solid rgba(255, 215, 0, 0.3); border-radius: 32px; color: #fff; }
@@ -358,15 +432,25 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
         </div>
     <?php endif; ?>
 
-    <ul class="nav nav-tabs mb-4">
-        <li class="nav-item"><a class="nav-link <?= ($tab=='auction')?'active':'' ?>" href="?view=<?= $view ?>&tab=auction&city=<?= urlencode($search_city) ?>"><i class="fas fa-gavel me-2"></i>Auction <span class="badge-count"><?= $global_auction ?></span></a></li>
-        <li class="nav-item"><a class="nav-link <?= ($tab=='customer')?'active':'' ?>" href="?view=<?= $view ?>&tab=customer&city=<?= urlencode($search_city) ?>"><i class="fas fa-home me-2"></i>Customer <span class="badge-count"><?= $global_customer ?></span></a></li>
+    <!-- 🔥 LUXURY TABS START -->
+    <div class="luxury-tabs-container">
+        <a class="nav-link <?= ($tab=='auction')?'active':'' ?>" href="?view=<?= $view ?>&tab=auction&city=<?= urlencode($search_city) ?>">
+            <i class="fas fa-gavel"></i> Auction <span class="badge-count"><?= $global_auction ?></span>
+        </a>
         
-        <!-- 🔥 DHOLERA TAB ADDED HERE -->
-        <li class="nav-item"><a class="nav-link <?= ($tab=='dholera')?'active':'' ?>" href="?view=<?= $view ?>&tab=dholera"><i class="fas fa-city me-2"></i>Dholera Smart City</a></li>
+        <a class="nav-link <?= ($tab=='customer')?'active':'' ?>" href="?view=<?= $view ?>&tab=customer&city=<?= urlencode($search_city) ?>">
+            <i class="fas fa-home"></i> Customer <span class="badge-count"><?= $global_customer ?></span>
+        </a>
         
-        <li class="nav-item"><a class="nav-link <?= ($tab=='exchange')?'active':'' ?>" href="?view=<?= $view ?>&tab=exchange&city=<?= urlencode($search_city) ?>"><i class="fas fa-exchange-alt me-2"></i>Exchange <span class="badge-count"><?= $global_exchange ?></span></a></li>
-    </ul>
+        <a class="nav-link <?= ($tab=='dholera')?'active':'' ?>" href="?view=<?= $view ?>&tab=dholera">
+            <i class="fas fa-city"></i> Dholera Smart City
+        </a>
+        
+        <a class="nav-link <?= ($tab=='exchange')?'active':'' ?>" href="?view=<?= $view ?>&tab=exchange&city=<?= urlencode($search_city) ?>">
+            <i class="fas fa-exchange-alt"></i> Exchange <span class="badge-count"><?= $global_exchange ?></span>
+        </a>
+    </div>
+    <!-- 🔥 LUXURY TABS END -->
 
     <?php if ($view == 'dashboard' && $tab == 'auction'): ?>
         <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px; background: #fff;">
@@ -447,7 +531,11 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
                 <?php endforeach; ?>
             </div>
         <?php else: ?>
-            <div class="alert alert-light border text-center py-5" style="border-radius:20px;"><h5 class="fw-bold">No Dholera Projects found</h5></div>
+            <div class="alert alert-light border text-center py-5" style="border-radius:20px;">
+                <i class="fas fa-city fa-3x text-muted mb-3"></i>
+                <h5 class="fw-bold">No Dholera Projects found</h5>
+                <p class="text-muted">Check back later for new updates!</p>
+            </div>
         <?php endif; ?>
 
     <?php else: ?>
