@@ -120,6 +120,7 @@ include 'header.php';
 .qr-box img {
     max-height: 200px;
     border-radius: 8px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
 }
 .payment-section {
     background: #f1f5f9;
@@ -129,38 +130,42 @@ include 'header.php';
 }
 </style>
 
-<div class="container-fluid">
+<div class="container-fluid mt-3">
     <div class="card-premium" style="max-width: 750px; margin: auto;">
-        <h4><i class="fas fa-shopping-cart me-2"></i>Buy Package: <?= htmlspecialchars($package['name']) ?></h4>
+        <h4><i class="fas fa-shopping-cart me-2 text-primary"></i>Buy Package: <?= htmlspecialchars($package['name']) ?></h4>
         <p class="text-muted">Fill the details below to request subscription.</p>
 
         <?php if ($display_price < $package['price']): ?>
-            <div class="alert alert-info">
+            <div class="alert alert-info border-info">
                 <i class="fas fa-tags"></i> You get a discount! Regular price: ₹<?= number_format($package['price'], 2) ?> → <strong>Pay only ₹<?= number_format($display_price, 2) ?></strong>
             </div>
         <?php endif; ?>
 
         <!-- 🔥 Bank Details + QR Code Display -->
         <div class="payment-section">
-            <div class="row">
+            <div class="row align-items-center">
                 <div class="col-md-7">
-                    <h6 class="fw-bold"><i class="fas fa-university me-2"></i>Bank Details</h6>
-                    <div class="bank-detail-box">
-                        <div><span class="label">Bank Name:</span> <span class="value"><?= htmlspecialchars($bank_data['company_bank_name'] ?: 'Not set') ?></span></div>
-                        <div><span class="label">Account Number:</span> <span class="value"><?= htmlspecialchars($bank_data['company_account_number'] ?: 'Not set') ?></span></div>
-                        <div><span class="label">IFSC Code:</span> <span class="value"><?= htmlspecialchars($bank_data['company_ifsc'] ?: 'Not set') ?></span></div>
-                        <div><span class="label">Branch:</span> <span class="value"><?= htmlspecialchars($bank_data['company_branch'] ?: 'Not set') ?></span></div>
+                    <h6 class="fw-bold mb-3"><i class="fas fa-university me-2 text-primary"></i>Bank Details</h6>
+                    <div class="bank-detail-box shadow-sm">
+                        <div class="mb-1"><span class="label">Bank Name:</span> <span class="value"><?= htmlspecialchars($bank_data['company_bank_name'] ?: 'Not set') ?></span></div>
+                        <div class="mb-1"><span class="label">Account Number:</span> <span class="value"><?= htmlspecialchars($bank_data['company_account_number'] ?: 'Not set') ?></span></div>
+                        <div class="mb-1"><span class="label">IFSC Code:</span> <span class="value"><?= htmlspecialchars($bank_data['company_ifsc'] ?: 'Not set') ?></span></div>
+                        <div class="mb-1"><span class="label">Branch:</span> <span class="value"><?= htmlspecialchars($bank_data['company_branch'] ?: 'Not set') ?></span></div>
                         <div><span class="label">Contact:</span> <span class="value"><?= htmlspecialchars($bank_data['default_contact'] ?: 'Not set') ?></span></div>
                     </div>
                 </div>
                 <div class="col-md-5">
-                    <h6 class="fw-bold"><i class="fas fa-qrcode me-2"></i>QR Code</h6>
-                    <div class="qr-box">
-                        <?php if ($qr && file_exists($qr)): ?>
+                    <h6 class="fw-bold mb-3"><i class="fas fa-qrcode me-2 text-primary"></i>QR Code</h6>
+                    <div class="qr-box shadow-sm">
+                        <!-- 🔥 YAHAN FIX KIYA GAYA HAI: file_exists() ki jagah strpos check lagaya hai -->
+                        <?php if ($qr && (strpos($qr, 'http') === 0 || file_exists($qr))): ?>
                             <img src="<?= htmlspecialchars($qr) ?>" alt="QR Code">
-                            <p class="text-muted small mt-2">Scan to pay via UPI</p>
+                            <p class="text-muted small mt-2 fw-bold">Scan to pay via UPI</p>
                         <?php else: ?>
-                            <p class="text-muted">No QR code uploaded yet.</p>
+                            <div class="py-4">
+                                <i class="fas fa-qrcode fa-3x text-muted mb-2 opacity-50"></i>
+                                <p class="text-muted small mb-0">No QR code uploaded yet.</p>
+                            </div>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -172,21 +177,21 @@ include 'header.php';
         <!-- ---- आपका Original Form – बिल्कुल वैसा ही ---- -->
         <form method="POST" enctype="multipart/form-data">
             <div class="mb-3">
-                <label class="form-label">Amount (₹)</label>
-                <input type="number" step="0.01" name="amount" class="form-control" value="<?= number_format($display_price, 2) ?>" required>
+                <label class="form-label fw-bold">Amount (₹)</label>
+                <input type="number" step="0.01" name="amount" class="form-control bg-light" value="<?= number_format($display_price, 2) ?>" required>
                 <small class="text-muted">You can edit the amount if you have any special offer.</small>
             </div>
             <div class="mb-3">
-                <label class="form-label">UTR / Transaction ID</label>
-                <input type="text" name="utr" class="form-control" placeholder="Enter UTR or Payment reference">
+                <label class="form-label fw-bold">UTR / Transaction ID</label>
+                <input type="text" name="utr" class="form-control bg-light" placeholder="Enter UTR or Payment reference">
             </div>
-            <div class="mb-3">
-                <label class="form-label">Payment Slip (optional)</label>
-                <input type="file" name="slip" class="form-control" accept=".jpg,.jpeg,.png,.pdf">
-                <small class="text-muted">Upload your payment screenshot (JPG, PNG, PDF) – stored permanently</small>
+            <div class="mb-4">
+                <label class="form-label fw-bold">Payment Slip (optional)</label>
+                <input type="file" name="slip" class="form-control bg-light" accept=".jpg,.jpeg,.png,.pdf">
+                <small class="text-muted"><i class="fas fa-cloud-upload-alt"></i> Upload your payment screenshot (JPG, PNG, PDF) – stored securely on cloud</small>
             </div>
-            <button type="submit" class="btn btn-primary w-100">Submit Request</button>
-            <a href="user_packages.php" class="btn btn-secondary w-100 mt-2">Cancel</a>
+            <button type="submit" class="btn btn-primary w-100 fw-bold py-2" style="border-radius:10px;">Submit Request</button>
+            <a href="user_packages.php" class="btn btn-outline-secondary w-100 mt-2 fw-bold py-2" style="border-radius:10px;">Cancel</a>
         </form>
     </div>
 </div>
