@@ -356,7 +356,31 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
     .premium-modal .modal-title { font-size: 1.5rem; font-weight: 800; color: #fbbf24; }
     .premium-modal .btn-gold { background: linear-gradient(135deg, #fbbf24, #f59e0b); border: none; color: #0f172a; font-weight: 700; padding: 10px 30px; border-radius: 50px; }
 
-    /* Dholera Project Card Custom Scrollbar */
+    /* 🔥 Dholera Title & Description Custom Styling */
+    .dholera-title {
+        color: #1e3a8a; /* Dark Navy Blue */
+        font-size: 1.25rem;
+        line-height: 1.4;
+        font-weight: 800;
+        padding-left: 12px;
+        border-left: 4px solid #fbbf24; /* Gold Accent Line */
+        margin-bottom: 15px !important;
+        transition: color 0.3s;
+    }
+    
+    .dholera-desc {
+        font-size: 0.9rem; 
+        line-height: 1.6; 
+        color: #475569; 
+        background: #f8fafc; 
+        padding: 12px 15px; 
+        border-radius: 10px; 
+        max-height: 120px; 
+        overflow-y: auto;
+        border: 1px solid #e2e8f0;
+    }
+
+    /* Custom Scrollbar for Description */
     .dholera-desc::-webkit-scrollbar { width: 6px; }
     .dholera-desc::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
     .dholera-desc::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
@@ -533,10 +557,11 @@ if ($tab == 'auction') $pagination_params['time_filter'] = $time_filter;
 
                             <!-- डिटेल्स सेक्शन -->
                             <div class="card-body p-4 d-flex flex-column">
-                                <h5 class="fw-bold mb-3" style="color: #0f172a; line-height: 1.4; font-size: 1.2rem;"><?= htmlspecialchars($proj['title']) ?></h5>
+                                <!-- 🔥 नया टाइटल स्टाइल (Navy Blue + Gold Line) -->
+                                <h5 class="dholera-title"><?= htmlspecialchars($proj['title']) ?></h5>
                                 
-                                <!-- 🔥 पूरी डिस्क्रिप्शन (Read More की तरह scrollable) -->
-                                <div class="text-muted mb-4 dholera-desc" style="font-size: 0.95rem; line-height: 1.7; max-height: 120px; overflow-y: auto; padding-right: 5px;">
+                                <!-- 🔥 नया डिस्क्रिप्शन स्टाइल (Grey Box) -->
+                                <div class="text-muted mb-4 dholera-desc">
                                     <?= nl2br(htmlspecialchars($proj['description'] ?? 'No description available.')) ?>
                                 </div>
                                 
