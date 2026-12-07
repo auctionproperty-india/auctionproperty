@@ -1,4 +1,8 @@
 <?php
+// 🔥 सबसे ऊपर वार्निंग छुपाने का कोड (ताकि भद्दी एरर न दिखे)
+ini_set('display_errors', 0);
+error_reporting(0);
+
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
@@ -12,43 +16,13 @@ $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 $upload_error = '';
 $msg = $_GET['msg'] ?? '';
 
-// ============================================================
-// 1. DELETE PROJECT (Cloud + DB)
-// ============================================================
-if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
-    $delete_id = (int)$_GET['delete'];
-    $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
-    $stmt->execute([$delete_id]);
-    $row_to_del = $stmt->fetch();
+// 🔥 सर्वर लिमिट चेक (अगर 8MB से बड़ी फाइल आई तो सीधे यहाँ रुक जाएगा)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && isset($_SERVER['CONTENT_LENGTH']) && $_SERVER['CONTENT_LENGTH'] > 0) {
+    $max_size = ini_get('post_max_size');
+    $upload_error = "❌ <b>File is too large!</b> Your server allows a maximum of <b>{$max_size}</b> at a time. Please compress your PDF or image and try again.";
+} 
+elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     
-    if ($row_to_del) {
-        if (!empty($row_to_del['pdf_url'])) deleteCloudFileByUrl($row_to_del['pdf_url']);
-        if (!empty($row_to_del['image_url'])) deleteCloudFileByUrl($row_to_del['image_url']);
-    }
-    
-    $pdo->prepare("DELETE FROM dholera_projects WHERE id = ?")->execute([$delete_id]);
-    header("Location: dholera_properties.php?msg=deleted");
-    exit;
-}
-
-// ============================================================
-// 2. EDIT MODE SETUP
-// ============================================================
-$edit_mode = false;
-$proj = null;
-
-if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
-    $edit_id = (int)$_GET['edit'];
-    $stmt = $pdo->prepare("SELECT * FROM dholera_projects WHERE id = ?");
-    $stmt->execute([$edit_id]);
-    $proj = $stmt->fetch();
-    if ($proj) $edit_mode = true;
-}
-
-// ============================================================
-// 3. ADD / EDIT FORM SUBMISSION
-// ============================================================
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $title = trim($_POST['title'] ?? '');
     $description = trim($_POST['description'] ?? '');
     $status = trim($_POST['status'] ?? 'active');
@@ -56,14 +30,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $pdf_url_path = $edit_mode ? ($proj['pdf_url'] ?? null) : null;
     $image_url_path = $edit_mode ? ($proj['image_url'] ?? null) : null;
 
-    // Image Upload (Supabase Cloud)
+    // Image Upload
     if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['image']['error'] === UPLOAD_ERR_OK) {
             $img_ext = strtolower(pathinfo($_FILES['image']['name'], PATHINFO_EXTENSION));
             if (!in_array($img_ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
                 $upload_error .= "❌ Invalid image format. Only JPG, PNG, WEBP, GIF allowed.<br>";
-            } elseif ($_FILES['image']['size'] > 5 * 1024 * 1024) {
-                $upload_error .= "❌ Image too large. Max 5MB allowed.<br>";
+            } elseif ($_FILES['image']['size'] > 8 * 1024 * 1024) {
+                $upload_error .= "❌ Image too large. Max 8MB allowed by server.<br>";
             } else {
                 $uploaded = uploadFileToCloud($_FILES['image'], 'dholera_images');
                 if ($uploaded) {
@@ -74,25 +48,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     $upload_error .= "❌ Image upload failed. Details: <code style='color:red;'>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
-        } else {
-            $upload_error .= "❌ Image upload error (Code: " . $_FILES['image']['error'] . ").<br>";
         }
     }
     
-    // Remove Image explicitly
+    // Remove Image
     if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
         if ($edit_mode && !empty($proj['image_url'])) deleteCloudFileByUrl($proj['image_url']);
         $image_url_path = null;
     }
 
-    // PDF Upload (Supabase Cloud)
+    // PDF Upload
     if (isset($_FILES['pdf']) && $_FILES['pdf']['error'] !== UPLOAD_ERR_NO_FILE) {
         if ($_FILES['pdf']['error'] === UPLOAD_ERR_OK) {
             $pdf_ext = strtolower(pathinfo($_FILES['pdf']['name'], PATHINFO_EXTENSION));
             if ($pdf_ext !== 'pdf') {
                 $upload_error .= "❌ Invalid document format. Only PDF allowed.<br>";
-            } elseif ($_FILES['pdf']['size'] > 10 * 1024 * 1024) {
-                $upload_error .= "❌ PDF too large. Max 10MB allowed.<br>";
+            } elseif ($_FILES['pdf']['size'] > 8 * 1024 * 1024) {
+                $upload_error .= "❌ PDF too large. Max 8MB allowed by server. Please compress it.<br>";
             } else {
                 $uploaded = uploadFileToCloud($_FILES['pdf'], 'dholera_pdfs');
                 if ($uploaded) {
@@ -103,12 +75,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     $upload_error .= "❌ PDF upload failed. Details: <code style='color:red;'>" . htmlspecialchars($err_detail) . "</code><br>";
                 }
             }
-        } else {
-            $upload_error .= "❌ PDF upload error (Code: " . $_FILES['pdf']['error'] . ").<br>";
         }
     }
 
-    // Remove PDF explicitly
+    // Remove PDF
     if (isset($_POST['remove_pdf']) && $_POST['remove_pdf'] == '1') {
         if ($edit_mode && !empty($proj['pdf_url'])) deleteCloudFileByUrl($proj['pdf_url']);
         $pdf_url_path = null;
@@ -116,7 +86,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     $action = $_POST['action'];
 
-    // 🔥 अगर कोई अपलोड एरर नहीं है, तभी डेटाबेस में सेव करें
     if (empty($upload_error)) {
         if ($action === 'add') {
             $stmt = $pdo->prepare("INSERT INTO dholera_projects (title, description, pdf_url, image_url, status) VALUES (?, ?, ?, ?, ?)");
@@ -133,9 +102,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 }
 
-// ============================================================
-// 4. FETCH ALL PROJECTS FOR LISTING
-// ============================================================
+// बाकी का कोड (Edit mode setup, fetch projects)
+$edit_mode = false;
+$proj = null;
+if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
+    $edit_id = (int)$_GET['edit'];
+    $stmt = $pdo->prepare("SELECT * FROM dholera_projects WHERE id = ?");
+    $stmt->execute([$edit_id]);
+    $proj = $stmt->fetch();
+    if ($proj) $edit_mode = true;
+}
+
+if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
+    $delete_id = (int)$_GET['delete'];
+    $stmt = $pdo->prepare("SELECT pdf_url, image_url FROM dholera_projects WHERE id = ?");
+    $stmt->execute([$delete_id]);
+    $row_to_del = $stmt->fetch();
+    if ($row_to_del) {
+        if (!empty($row_to_del['pdf_url'])) deleteCloudFileByUrl($row_to_del['pdf_url']);
+        if (!empty($row_to_del['image_url'])) deleteCloudFileByUrl($row_to_del['image_url']);
+    }
+    $pdo->prepare("DELETE FROM dholera_projects WHERE id = ?")->execute([$delete_id]);
+    header("Location: dholera_properties.php?msg=deleted");
+    exit;
+}
+
 $projects = $pdo->query("SELECT * FROM dholera_projects ORDER BY id DESC")->fetchAll();
 
 include 'header.php';
@@ -176,7 +167,6 @@ include 'header.php';
         </div>
     <?php endif; ?>
 
-    <!-- 🔥 यहाँ अपलोड एरर दिखेगा -->
     <?php if ($upload_error): ?>
         <div class="alert alert-danger py-3 px-3 shadow-sm" style="font-size:0.9rem; border-radius:12px;">
             <h6 class="fw-bold mb-1"><i class="fas fa-exclamation-triangle"></i> Upload Error!</h6>
@@ -184,14 +174,13 @@ include 'header.php';
         </div>
     <?php endif; ?>
 
-    <!-- ADD / EDIT FORM -->
     <?php if (isset($_GET['add']) || $edit_mode): ?>
     <div class="card shadow-lg rounded-4 mb-4 border-0">
         <div class="card-header bg-primary text-white p-3 rounded-top-4">
             <h5 class="mb-0"><i class="fas fa-<?= $edit_mode ? 'edit' : 'plus' ?> me-2"></i> <?= $edit_mode ? 'Edit Dholera Project' : 'Add New Dholera Project' ?></h5>
         </div>
         <div class="card-body p-4">
-            <form method="POST" enctype="multipart/form-data">
+            <form method="POST" enctype="multipart/form-data" id="projectForm">
                 <input type="hidden" name="action" value="<?= $edit_mode ? 'edit' : 'add' ?>">
                 <?php if ($edit_mode): ?>
                     <input type="hidden" name="id" value="<?= $proj['id'] ?>">
@@ -221,8 +210,8 @@ include 'header.php';
                         <div class="custom-upload-box" onclick="document.getElementById('imgInput').click();">
                             <i class="fas fa-cloud-upload-alt fa-2x text-muted mb-2"></i>
                             <div class="fw-bold text-dark">Click to upload Image</div>
-                            <div class="small text-muted mt-1" id="imgNameDisplay">Max 5MB (JPG, PNG)</div>
-                            <input type="file" name="image" id="imgInput" accept="image/*" onchange="document.getElementById('imgNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
+                            <div class="small text-muted mt-1" id="imgNameDisplay">Max 8MB (JPG, PNG)</div>
+                            <input type="file" name="image" id="imgInput" accept="image/*" onchange="checkImgSize(this)">
                         </div>
                         <?php if ($edit_mode && !empty($proj['image_url'])): ?>
                             <div class="mt-2 d-flex align-items-center gap-2 p-2 rounded border" style="background:#f0fdf4;">
@@ -241,8 +230,8 @@ include 'header.php';
                         <div class="custom-upload-box" onclick="document.getElementById('pdfInput').click();">
                             <i class="fas fa-file-upload fa-2x text-muted mb-2"></i>
                             <div class="fw-bold text-dark">Click to upload PDF</div>
-                            <div class="small text-muted mt-1" id="pdfNameDisplay">Max 10MB (PDF only)</div>
-                            <input type="file" name="pdf" id="pdfInput" accept=".pdf" onchange="document.getElementById('pdfNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
+                            <div class="small text-muted mt-1" id="pdfNameDisplay">Max 8MB (PDF only)</div>
+                            <input type="file" name="pdf" id="pdfInput" accept=".pdf" onchange="checkPdfSize(this)">
                         </div>
                         <?php if ($edit_mode && !empty($proj['pdf_url'])): ?>
                             <div class="mt-2 d-flex align-items-center gap-2 p-2 rounded border" style="background:#fef2f2;">
@@ -259,7 +248,7 @@ include 'header.php';
                     </div>
 
                     <div class="col-12 mt-4">
-                        <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow">
+                        <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow" id="submitBtn">
                             <i class="fas fa-save me-2"></i> <?= $edit_mode ? 'Update Project' : 'Save Project' ?>
                         </button>
                         <a href="dholera_properties.php" class="btn btn-outline-secondary w-100 mt-2 rounded-pill">Cancel</a>
@@ -328,5 +317,36 @@ include 'header.php';
         </table>
     </div>
 </div>
+
+<!-- 🔥 JavaScript फाइल साइज़ चेक -->
+<script>
+const MAX_SIZE = 8 * 1024 * 1024; // 8MB
+
+function checkImgSize(input) {
+    const display = document.getElementById('imgNameDisplay');
+    if (input.files && input.files[0]) {
+        if (input.files[0].size > MAX_SIZE) {
+            alert("❌ Error: Image is too large! Max limit is 8MB. Please compress it.");
+            input.value = ''; 
+            display.innerHTML = 'Max 8MB (JPG, PNG)';
+        } else {
+            display.innerHTML = "<span class='text-success fw-bold'>Selected: " + input.files[0].name + "</span>";
+        }
+    }
+}
+
+function checkPdfSize(input) {
+    const display = document.getElementById('pdfNameDisplay');
+    if (input.files && input.files[0]) {
+        if (input.files[0].size > MAX_SIZE) {
+            alert("❌ Error: PDF is too large! Max limit is 8MB. Please compress it using iLovePDF or Smallpdf.");
+            input.value = '';
+            display.innerHTML = 'Max 8MB (PDF only)';
+        } else {
+            display.innerHTML = "<span class='text-success fw-bold'>Selected: " + input.files[0].name + "</span>";
+        }
+    }
+}
+</script>
 
 <?php include 'footer.php'; ?>
