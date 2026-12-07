@@ -749,22 +749,26 @@ if (!function_exists('uploadFileToCloud')) {
     function uploadFileToCloud($file, $folder = 'general') {
         $cfg = getSupabaseConfig();
         if (empty($cfg['key'])) {
-            error_log("uploadFileToCloud: SUPABASE_SERVICE_KEY missing");
+            $GLOBALS['supabase_last_error'] = "SUPABASE_SERVICE_KEY is missing from environment variables.";
             return false;
         }
         if (!isset($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK) {
+            $GLOBALS['supabase_last_error'] = "PHP upload error. Code: " . ($file['error'] ?? 'unknown');
             return false;
         }
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
         $allowed = ['jpg','jpeg','png','webp','gif','pdf','doc','docx'];
         if (!in_array($ext, $allowed)) {
-            error_log("uploadFileToCloud: invalid extension $ext");
+            $GLOBALS['supabase_last_error'] = "Invalid file extension: $ext";
             return false;
         }
         $filename = time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
         $filepath = trim($folder, '/') . '/' . $filename;
         $content  = file_get_contents($file['tmp_name']);
-        if ($content === false) return false;
+        if ($content === false) {
+            $GLOBALS['supabase_last_error'] = "Could not read file content.";
+            return false;
+        }
         $mime = $file['type'] ?: 'application/octet-stream';
 
         $ch = curl_init();
@@ -780,12 +784,16 @@ if (!function_exists('uploadFileToCloud')) {
         curl_setopt($ch, CURLOPT_POSTFIELDS, $content);
         $response = curl_exec($ch);
         $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_err = curl_error($ch);
         curl_close($ch);
 
         if (in_array($code, [200, 201, 204])) {
             return $cfg['url'] . '/storage/v1/object/public/' . $cfg['bucket'] . '/' . $filepath;
         }
-        error_log("uploadFileToCloud FAILED: HTTP $code - $response");
+        
+        // 🔥 Capture exact error from Supabase for debugging
+        $GLOBALS['supabase_last_error'] = "Supabase HTTP $code. Response: " . strip_tags($response) . " (cURL Error: $curl_err)";
+        error_log("uploadFileToCloud FAILED: " . $GLOBALS['supabase_last_error']);
         return false;
     }
 }
