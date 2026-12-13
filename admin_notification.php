@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// 📢 Admin Notification Manager (Supabase Cloud Upload)
+// 📢 Admin Notification Manager (Permanent Cloud Storage Fix)
 // ============================================================
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
@@ -14,7 +14,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] != 'admin') {
 $message = '';
 $error = '';
 
-// Fetch existing notification (latest one)
+// Fetch existing notification
 $stmt = $pdo->query("SELECT * FROM admin_notifications ORDER BY id DESC LIMIT 1");
 $notification = $stmt->fetch();
 
@@ -27,10 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     // पुरानी इमेज को डिफ़ॉल्ट रूप से सेव रखें
     $image_url = $notification['image_url'] ?? ''; 
 
-    // 🔥 Image Upload to Supabase
-    if (isset($_FILES['image']) && $_FILES['image']['error'] == 0) {
-        // Supabase पर अपलोड करें
-        $uploaded_url = uploadFileToCloud($_FILES['image'], 'admin_notifications');
+    // 🔥 Image Upload to Supabase via Base64 (No size limit issue)
+    if (isset($_POST['image_base64']) && !empty($_POST['image_base64'])) {
+        $uploaded_url = uploadBase64ToCloud($_POST['image_base64'], 'admin_notifications');
         
         if ($uploaded_url) {
             // अगर पुरानी इमेज क्लाउड में थी, तो उसे डिलीट करें
@@ -93,7 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
             <?php endif; ?>
 
-            <form method="POST" enctype="multipart/form-data">
+            <!-- 🔥 Form को AJAX के लिए ID दिया गया है -->
+            <form method="POST" id="notificationForm">
                 <div class="mb-3">
                     <label class="form-label fw-bold">Title <span class="text-danger">*</span></label>
                     <input type="text" name="title" class="form-control form-control-lg bg-light" value="<?= htmlspecialchars($notification['title'] ?? '') ?>" required>
@@ -106,11 +106,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 
                 <div class="mb-3">
                     <label class="form-label fw-bold">Image (optional)</label>
-                    <input type="file" name="image" class="form-control bg-light" accept="image/*">
-                    <small class="text-muted">JPG, PNG, WEBP (Max 5MB) - Saved to Cloud</small>
+                    <input type="file" name="image" id="imageInput" class="form-control bg-light" accept="image/*" onchange="document.getElementById('imgNameDisplay').innerHTML = '<span class=\'text-success fw-bold\'>Selected: ' + this.files[0].name + '</span>';">
+                    <small class="text-muted" id="imgNameDisplay">JPG, PNG, WEBP (Max 5MB) - Saved to Cloud Permanently</small>
                     
                     <?php if(!empty($notification['image_url'])): ?>
-                        <div class="mt-3 p-3 bg-white border rounded-3 d-inline-block">
+                        <div class="mt-3 p-3 bg-white border rounded-3 d-inline-block shadow-sm">
                             <img src="<?= htmlspecialchars($notification['image_url']) ?>" style="max-height:120px; border-radius:8px; object-fit:cover;">
                             <div class="small text-muted mt-2"><i class="fas fa-cloud"></i> Current Image (Upload new to replace)</div>
                         </div>
@@ -123,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
                 
                 <div class="d-flex gap-2">
-                    <button type="submit" class="btn btn-primary px-4 fw-bold"><i class="fas fa-save me-1"></i> Save Notification</button>
+                    <button type="submit" class="btn btn-primary px-4 fw-bold" id="submitBtn"><i class="fas fa-save me-1"></i> Save Notification</button>
                     <a href="admin_dashboard.php" class="btn btn-outline-secondary fw-bold">Back to Dashboard</a>
                 </div>
             </form>
@@ -145,6 +145,48 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             <?php endif; ?>
         </div>
     </div>
+    
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- 🔥 AJAX स्क्रिप्ट जो इमेज को Base64 में बदलकर भेजेगी -->
+    <script>
+    document.getElementById('notificationForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const form = this;
+        const submitBtn = document.getElementById('submitBtn');
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading...';
+
+        const formData = new FormData(form);
+        const imageInput = document.getElementById('imageInput');
+
+        if (imageInput.files.length > 0) {
+            // इमेज को Base64 में बदलें
+            const imgBase64 = await toBase64(imageInput.files[0]);
+            formData.append('image_base64', imgBase64);
+        }
+
+        try {
+            const response = await fetch(window.location.href, {
+                method: 'POST',
+                body: formData
+            });
+            window.location.reload(); // पेज रीलोड करें ताकि नई इमेज दिखे
+        } catch (error) {
+            alert('Upload failed. Please check internet.');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-save me-1"></i> Save Notification';
+        }
+    });
+
+    function toBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = error => reject(error);
+        });
+    }
+    </script>
 </body>
 </html>
