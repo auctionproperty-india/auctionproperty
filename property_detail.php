@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // 📄 Property Detail – Full Detail for Paid / Basic for Free
-// (Updated: Added Favorite City Feature)
+// (Updated: Added Favorite City Feature + Property Visibility)
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -15,6 +15,19 @@ if(!isset($_SESSION['user_id'])) {
     header("Location: login.php"); 
     exit; 
 }
+
+// ============================================================
+// 🔥 LOAD GLOBAL VISIBILITY SETTINGS
+// ============================================================
+$vis_settings = [];
+$vis_stmt = $pdo->query("SELECT setting_key, setting_value FROM settings WHERE setting_key LIKE 'prop_vis_%'");
+while ($row = $vis_stmt->fetch()) {
+    $vis_settings[$row['setting_key']] = $row['setting_value'];
+}
+function isVisible($key, $settings) {
+    return (isset($settings[$key]) && $settings[$key] == '1');
+}
+// ============================================================
 
 $property_id = $_GET['id'] ?? 0;
 $source      = $_GET['source'] ?? 'auction';
@@ -192,24 +205,31 @@ if (!$has_subscription && $source == 'auction') {
 
                         <!-- Visible Basic Info -->
                         <div class="row g-3 mb-4">
+                            <?php if (isVisible('prop_vis_price', $vis_settings)): ?>
                             <div class="col-md-6">
                                 <div class="p-3 rounded-4 shadow-sm text-center" style="background: #dcfce7; border-left: 5px solid #22c55e;">
                                     <small class="text-muted text-uppercase fw-bold">💰 Reserve Price</small>
                                     <h6 class="fw-bold mb-0 text-success">₹ <?= indianCurrencyFormat($prop['price']) ?></h6>
                                 </div>
                             </div>
+                            <?php endif; ?>
+                            <?php if (isVisible('prop_vis_bank', $vis_settings)): ?>
                             <div class="col-md-6">
                                 <div class="p-3 rounded-4 shadow-sm text-center" style="background: #e0e7ff; border-left: 5px solid #6366f1;">
                                     <small class="text-muted text-uppercase fw-bold">🏦 Bank Name</small>
                                     <h6 class="fw-bold mb-0"><?= htmlspecialchars($prop['bank_name'] ?? 'N/A') ?></h6>
                                 </div>
                             </div>
+                            <?php endif; ?>
+                            <?php if (isVisible('prop_vis_city', $vis_settings)): ?>
                             <div class="col-md-6">
                                 <div class="p-3 rounded-4 shadow-sm text-center" style="background: #fef3c7; border-left: 5px solid #f59e0b;">
                                     <small class="text-muted text-uppercase fw-bold">📍 City</small>
                                     <h6 class="fw-bold mb-0"><?= htmlspecialchars($prop['city'] ?? 'N/A') ?></h6>
                                 </div>
                             </div>
+                            <?php endif; ?>
+                            <?php if (isVisible('prop_vis_auction_date', $vis_settings)): ?>
                             <div class="col-md-6">
                                 <div class="p-3 rounded-4 shadow-sm text-center" style="background: #fce4ec; border-left: 5px solid #ef5350;">
                                     <small class="text-muted text-uppercase fw-bold">Auction Date</small>
@@ -226,6 +246,7 @@ if (!$has_subscription && $source == 'auction') {
                                     </h6>
                                 </div>
                             </div>
+                            <?php endif; ?>
                         </div>
 
                         <!-- Locked Section -->
@@ -248,36 +269,46 @@ if (!$has_subscription && $source == 'auction') {
                             </div>
                             
                             <div class="row g-3 blurred-content">
+                                <?php if (isVisible('prop_vis_emd_amount', $vis_settings)): ?>
                                 <div class="col-md-6">
                                     <div class="p-3 rounded-4 shadow-sm text-center" style="background: #f3e8ff; border-left: 5px solid #a855f7;">
                                         <small class="text-muted text-uppercase fw-bold">EMD Amount</small>
                                         <h6 class="fw-bold mb-0">₹ <?= indianCurrencyFormat($prop['emd_amount'] ?? 0) ?></h6>
                                     </div>
                                 </div>
+                                <?php endif; ?>
+                                <?php if (isVisible('prop_vis_bid_increment', $vis_settings)): ?>
                                 <div class="col-md-6">
                                     <div class="p-3 rounded-4 shadow-sm text-center" style="background: #e0f2fe; border-left: 5px solid #0ea5e9;">
                                         <small class="text-muted text-uppercase fw-bold">Bid Increment</small>
                                         <h6 class="fw-bold mb-0">₹ <?= indianCurrencyFormat($prop['bid_increment'] ?? 0) ?></h6>
                                     </div>
                                 </div>
+                                <?php endif; ?>
+                                <?php if (isVisible('prop_vis_sqft', $vis_settings)): ?>
                                 <div class="col-md-6">
                                     <div class="p-3 rounded-4 shadow-sm text-center" style="background: #fefce8; border-left: 5px solid #eab308;">
                                         <small class="text-muted text-uppercase fw-bold">Area (Sq Ft)</small>
                                         <h6 class="fw-bold mb-0"><?= number_format($prop['sqft'] ?? 0, 2) ?></h6>
                                     </div>
                                 </div>
+                                <?php endif; ?>
+                                <?php if (isVisible('prop_vis_contact', $vis_settings)): ?>
                                 <div class="col-md-6">
                                     <div class="p-3 rounded-4 shadow-sm text-center" style="background: #ecfdf5; border-left: 5px solid #10b981;">
                                         <small class="text-muted text-uppercase fw-bold">Contact</small>
                                         <h6 class="fw-bold mb-0"><?= htmlspecialchars($prop['contact_number'] ?? 'N/A') ?></h6>
                                     </div>
                                 </div>
+                                <?php endif; ?>
+                                <?php if (isVisible('prop_vis_location', $vis_settings)): ?>
                                 <div class="col-12">
                                     <div class="p-3 rounded-4 shadow-sm" style="background: #f1f5f9; border-left: 5px solid #64748b;">
                                         <small class="text-muted text-uppercase fw-bold">Address / Location</small>
                                         <h6 class="fw-bold mb-0"><?= htmlspecialchars($prop['address'] ?? $prop['location'] ?? 'Address details hidden') ?></h6>
                                     </div>
                                 </div>
+                                <?php endif; ?>
                             </div>
                         </div>
 
@@ -695,7 +726,10 @@ if ($source == 'auction') {
                     <div>
                         <h1 class="sb-title"><i class="fas fa-gavel"></i><?= htmlspecialchars($prop['title']) ?></h1>
                         <div class="mt-2">
-                            <span class="sb-badge"><i class="fas fa-university"></i> <?= htmlspecialchars($prop['bank_name'] ?? ($source=='customer' ? 'Customer Property' : 'Bank Auction')) ?></span>
+                            <?php if (isVisible('prop_vis_bank', $vis_settings)): ?>
+                                <span class="sb-badge"><i class="fas fa-university"></i> <?= htmlspecialchars($prop['bank_name'] ?? ($source=='customer' ? 'Customer Property' : 'Bank Auction')) ?></span>
+                            <?php endif; ?>
+                            
                             <?php if ($source == 'auction'): ?>
                                 <span class="sb-badge sb-badge-subscribed ms-1"><i class="fas fa-check-circle"></i> Subscribed</span>
                             <?php else: ?>
@@ -704,7 +738,7 @@ if ($source == 'auction') {
                         </div>
                         
                         <!-- 🔥 FAVORITE BUTTON (Paid View) -->
-                        <?php if(!empty($property_city)): ?>
+                        <?php if(!empty($property_city) && isVisible('prop_vis_city', $vis_settings)): ?>
                         <div class="mt-3">
                             <button type="button" id="favBtn" class="btn <?= $is_favorite ? 'btn-warning' : 'btn-outline-warning' ?> fw-bold rounded-pill px-4" onclick="toggleFavorite('<?= htmlspecialchars($property_city) ?>')">
                                 <i class="fas fa-star"></i> <span id="favBtnText"><?= $is_favorite ? 'Remove ' . htmlspecialchars($property_city) . ' from Favorites' : 'Add ' . htmlspecialchars($property_city) . ' to Favorites' ?></span>
@@ -713,10 +747,13 @@ if ($source == 'auction') {
                         <?php endif; ?>
 
                     </div>
+                    
+                    <?php if (isVisible('prop_vis_price', $vis_settings)): ?>
                     <div class="sb-price-tag">
                         <div class="label">Reserve Price</div>
                         <div class="amount">₹ <?= indianCurrencyFormat($prop['price']) ?></div>
                     </div>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Body -->
@@ -724,7 +761,7 @@ if ($source == 'auction') {
 
                     <!-- Address -->
                     <?php $address = $prop['address'] ?? $prop['location'] ?? ''; ?>
-                    <?php if (!empty($address)): ?>
+                    <?php if (!empty($address) && isVisible('prop_vis_location', $vis_settings)): ?>
                     <div class="sb-address-box">
                         <i class="fas fa-map-pin"></i> 
                         <strong>Address / Location:</strong> <?= nl2br(htmlspecialchars($address)) ?>
@@ -733,73 +770,118 @@ if ($source == 'auction') {
 
                     <!-- Main Details Grid -->
                     <div class="sb-grid">
+                        <?php if (isVisible('prop_vis_borrower', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Borrower Name</span>
                             <span class="value"><?= htmlspecialchars($prop['borrower_name'] ?? ($source=='customer' ? 'Customer Listed' : 'N/A')) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_type', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Property Type</span>
                             <span class="value"><?= htmlspecialchars($prop['type'] ?? 'N/A') ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_possession', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Possession</span>
                             <span class="value"><?= getPossessionValue($prop) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_locality', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Locality</span>
                             <span class="value"><?= htmlspecialchars($prop['locality'] ?? 'N/A') ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_city', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">City</span>
                             <span class="value"><?= htmlspecialchars($prop['city'] ?? 'N/A') ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_state', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">State</span>
                             <span class="value"><?= htmlspecialchars($prop['state'] ?? 'N/A') ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_sqft', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Area (Sq Ft)</span>
                             <span class="value"><?= number_format($prop['sqft'] ?? 0, 2) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_price_per_sqft', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Price per Sq Ft</span>
                             <span class="value">₹ <?= number_format($prop['price_per_sqft'] ?? $prop['reserve_price_per_sqft'] ?? 0, 2) ?></span>
                         </div>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Financial & Auction Section -->
                     <div class="sb-section-title"><i class="fas fa-coins"></i> Financial & Auction Details</div>
                     <div class="sb-grid">
+                        <?php if (isVisible('prop_vis_emd_amount', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">EMD Amount</span>
                             <span class="value">₹ <?= indianCurrencyFormat($prop['emd_amount'] ?? 0) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_bid_increment', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Bid Increment</span>
                             <span class="value">₹ <?= indianCurrencyFormat($prop['bid_increment'] ?? 0) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_emd_deadline', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">EMD Deadline</span>
                             <span class="value"><?= getAuctionDateDisplay($prop['emd_deadline']) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_auction_start', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Auction Start</span>
                             <span class="value"><?= getAuctionDateDisplay($prop['auction_start_time']) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_auction_end', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Auction End</span>
                             <span class="value"><?= getAuctionDateDisplay($prop['auction_end_time']) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_inspection_date', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Inspection Date</span>
                             <span class="value"><?= getAuctionDateDisplay($prop['inspection_date'], false) ?></span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_auction_date', $vis_settings)): ?>
                         <div class="sb-grid-item" style="grid-column: span 2;">
                             <span class="label">Auction Date</span>
                             <span class="value">
                                 <?= getAuctionDateDisplay($prop['auction_date'] ?? $prop['auction_start_time'], false) ?>
                             </span>
                         </div>
+                        <?php endif; ?>
+
+                        <?php if (isVisible('prop_vis_contact', $vis_settings)): ?>
                         <div class="sb-grid-item">
                             <span class="label">Contact Number</span>
                             <span class="value">
@@ -812,6 +894,8 @@ if ($source == 'auction') {
                                 <?php endif; ?>
                             </span>
                         </div>
+                        <?php endif; ?>
+
                         <?php if(!empty($prop['google_location'])): ?>
                         <div class="sb-grid-item" style="grid-column: span 2;">
                             <span class="label">Map Location</span>
@@ -825,7 +909,7 @@ if ($source == 'auction') {
                     </div>
 
                     <!-- Description -->
-                    <?php if(!empty($prop['description'])): ?>
+                    <?php if(!empty($prop['description']) && isVisible('prop_vis_description', $vis_settings)): ?>
                     <div class="sb-section-title"><i class="fas fa-align-left"></i> Description</div>
                     <div class="sb-description-box">
                         <?= nl2br(htmlspecialchars($prop['description'])) ?>
@@ -907,9 +991,15 @@ if ($source == 'auction') {
                                 <?php endif; ?>
                                 <div class="body">
                                     <h6><?= htmlspecialchars($sim['title']) ?></h6>
+                                    <?php if (isVisible('prop_vis_bank', $vis_settings)): ?>
                                     <div style="font-size:0.8rem; font-weight:600; color:#64748b;">🏦 <?= htmlspecialchars($sim['bank_name'] ?? 'Bank') ?></div>
+                                    <?php endif; ?>
+                                    <?php if (isVisible('prop_vis_price', $vis_settings)): ?>
                                     <div class="price">₹ <?= indianCurrencyFormat($sim['price']) ?></div>
+                                    <?php endif; ?>
+                                    <?php if (isVisible('prop_vis_city', $vis_settings)): ?>
                                     <div style="font-size:0.8rem; font-weight:600; color:#94a3b8;"><?= htmlspecialchars($sim['city']) ?></div>
+                                    <?php endif; ?>
                                     <a href="property_detail.php?id=<?= $sim['id'] ?>&source=auction" class="btn btn-sb w-100 mt-2">View</a>
                                 </div>
                             </div>
