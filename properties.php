@@ -205,13 +205,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $auction_date = trim($_POST['auction_date'] ?? '');
     $inspection_date = trim($_POST['inspection_date'] ?? '');
     
-    // 🔥 NEW FIELDS
+    // 🔥 NEW FIELDS FROM EXCEL
     $inspection_time = trim($_POST['inspection_time'] ?? '');
     $notice_date = trim($_POST['notice_date'] ?? '');
     $baanknet_id = trim($_POST['baanknet_id'] ?? '');
     $notice_link = trim($_POST['notice_link'] ?? '');
     $source = trim($_POST['source'] ?? '');
-    $show_contact = isset($_POST['show_contact']) ? 1 : 0;
 
     $auction_date_parsed = parseDate($auction_date);
     $inspection_date_parsed = parseDate($inspection_date);
@@ -240,6 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
+    // Explicit remove admin document (only when user checks the checkbox)
     if (isset($_POST['remove_admin_document']) && $_POST['remove_admin_document'] == '1') {
         if ($edit_mode && !empty($prop['admin_document'])) {
             deleteCloudFileByUrl($prop['admin_document']);
@@ -263,6 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
+    // Explicit remove image
     if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
         if ($edit_mode && !empty($prop['image_url'])) {
             deleteCloudFileByUrl($prop['image_url']);
@@ -280,8 +281,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 emd_deadline, auction_start_time, auction_end_time, locality, 
                 reserve_price_per_sqft, contact_number, status, auction_date, 
                 inspection_date, admin_document, image_url, inspection_time,
-                notice_date, baanknet_id, notice_link, source, show_contact, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                notice_date, baanknet_id, notice_link, source, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ");
         $stmt->execute([
             $title, $description, $price, $location, $city, $state, $type, $bank_name,
@@ -289,7 +290,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $emd_deadline_parsed, $auction_start_parsed, $auction_end_parsed, $locality,
             $reserve_price_per_sqft, $contact_number, $status, $auction_date_parsed,
             $inspection_date_parsed, $admin_document_path, $image_url_path,
-            $inspection_time, $notice_date_parsed, $baanknet_id, $notice_link, $source, $show_contact
+            $inspection_time, $notice_date_parsed, $baanknet_id, $notice_link, $source
         ]);
         $new_prop_id = $pdo->lastInsertId();
         saveGalleryImages($pdo, $new_prop_id, $image_url_path);
@@ -305,7 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 auction_end_time = ?, locality = ?, reserve_price_per_sqft = ?, 
                 contact_number = ?, status = ?, auction_date = ?, inspection_date = ?,
                 admin_document = ?, image_url = ?, inspection_time = ?, notice_date = ?,
-                baanknet_id = ?, notice_link = ?, source = ?, show_contact = ?
+                baanknet_id = ?, notice_link = ?, source = ?
             WHERE id = ?
         ");
         $stmt->execute([
@@ -314,7 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $emd_deadline_parsed, $auction_start_parsed, $auction_end_parsed, $locality,
             $reserve_price_per_sqft, $contact_number, $status, $auction_date_parsed,
             $inspection_date_parsed, $admin_document_path, $image_url_path,
-            $inspection_time, $notice_date_parsed, $baanknet_id, $notice_link, $source, $show_contact, $id
+            $inspection_time, $notice_date_parsed, $baanknet_id, $notice_link, $source, $id
         ]);
         saveGalleryImages($pdo, $id, $image_url_path);
         header("Location: properties.php?msg=updated");
@@ -366,32 +367,125 @@ include 'header.php';
 <!-- 🔥 ALL STYLES                                                 -->
 <!-- ============================================================ -->
 <style>
-    /* (यहाँ अपनी पुरानी CSS वैसी ही रखें, मैंने इसे छोटा रखने के लिए स्किप किया है, 
-       लेकिन असली फाइल में आपकी पुरानी CSS पूरी रहेगी) */
-    .compact-table-wrapper { background: #fff; border-radius: 14px; overflow-x: auto; overflow-y: visible; box-shadow: 0 4px 20px rgba(0,0,0,0.05); border: 1px solid #e2e8f0; position: relative; }
-    .compact-table { width: 100%; min-width: 1200px; margin: 0; font-size: 0.8rem; border-collapse: separate; border-spacing: 0; }
-    .compact-table thead th { background: #1e293b; color: #fff; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 9px 8px; text-align: left; white-space: nowrap; border: none; position: sticky; top: 0; z-index: 3; }
-    .compact-table tbody td { padding: 6px 8px; vertical-align: middle; border-bottom: 1px solid #f1f5f9; line-height: 1.3; background: #fff; color: #1e293b; }
+    .compact-table-wrapper {
+        background: #fff;
+        border-radius: 14px;
+        overflow-x: auto;
+        overflow-y: visible;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+        border: 1px solid #e2e8f0;
+        position: relative;
+    }
+    .compact-table {
+        width: 100%;
+        min-width: 1200px;
+        margin: 0;
+        font-size: 0.8rem;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+    .compact-table thead th {
+        background: #1e293b;
+        color: #fff;
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        padding: 9px 8px;
+        text-align: left;
+        white-space: nowrap;
+        border: none;
+        position: sticky;
+        top: 0;
+        z-index: 3;
+    }
+    .compact-table tbody td {
+        padding: 6px 8px;
+        vertical-align: middle;
+        border-bottom: 1px solid #f1f5f9;
+        line-height: 1.3;
+        background: #fff;
+        color: #1e293b;
+    }
     .compact-table tbody tr:hover td { background: #f8faff; }
     .compact-table tbody tr:last-child td { border-bottom: none; }
     .compact-table .col-id { width: 55px; font-weight: 700; color: #1e40af; font-size: 0.75rem; }
     .compact-table .col-img { width: 55px; }
-    .compact-table .col-img img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid #e2e8f0; display: block; cursor: pointer; transition: transform 0.15s; }
-    .compact-table .col-img img:hover { transform: scale(2); z-index: 100; position: relative; box-shadow: 0 8px 25px rgba(0,0,0,0.25); }
-    .compact-table .col-img .no-img { width: 40px; height: 40px; background: #f1f5f9; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 0.6rem; font-weight: 700; }
+    .compact-table .col-img img {
+        width: 40px; height: 40px;
+        object-fit: cover;
+        border-radius: 6px;
+        border: 1px solid #e2e8f0;
+        display: block;
+        cursor: pointer;
+        transition: transform 0.15s;
+    }
+    .compact-table .col-img img:hover {
+        transform: scale(2);
+        z-index: 100;
+        position: relative;
+        box-shadow: 0 8px 25px rgba(0,0,0,0.25);
+    }
+    .compact-table .col-img .no-img {
+        width: 40px; height: 40px;
+        background: #f1f5f9;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #94a3b8;
+        font-size: 0.6rem;
+        font-weight: 700;
+    }
     .compact-table .col-title { max-width: 200px; font-weight: 600; color: #0f172a; }
-    .compact-table .ellipsis { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .compact-table .col-type .badge, .compact-table .col-status .badge { font-size: 0.62rem; padding: 3px 8px; border-radius: 20px; font-weight: 700; }
+    .compact-table .ellipsis {
+        display: block;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .compact-table .col-type .badge,
+    .compact-table .col-status .badge {
+        font-size: 0.62rem;
+        padding: 3px 8px;
+        border-radius: 20px;
+        font-weight: 700;
+    }
     .compact-table .col-bank { max-width: 120px; font-size: 0.75rem; color: #475569; }
     .compact-table .col-city { font-size: 0.78rem; color: #334155; font-weight: 600; white-space: nowrap; }
     .compact-table .col-locality { font-size: 0.72rem; color: #64748b; max-width: 110px; }
     .compact-table .col-price { font-weight: 700; color: #059669; font-size: 0.82rem; white-space: nowrap; }
     .compact-table .col-date { font-size: 0.72rem; color: #64748b; white-space: nowrap; }
     .compact-table .col-doc { width: 55px; text-align: center; }
-    .compact-table .col-actions { width: 85px; text-align: center; white-space: nowrap; position: sticky; right: 0; background: #fff !important; box-shadow: -4px 0 8px -2px rgba(0,0,0,0.06); z-index: 2; }
-    .compact-table thead .col-actions { background: #1e293b !important; z-index: 4; }
-    .compact-table tbody tr:hover .col-actions { background: #f8faff !important; }
-    .btn-xs { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; font-size: 0.7rem; border: none; transition: all 0.15s; vertical-align: middle; }
+    .compact-table .col-actions {
+        width: 85px;
+        text-align: center;
+        white-space: nowrap;
+        position: sticky;
+        right: 0;
+        background: #fff !important;
+        box-shadow: -4px 0 8px -2px rgba(0,0,0,0.06);
+        z-index: 2;
+    }
+    .compact-table thead .col-actions {
+        background: #1e293b !important;
+        z-index: 4;
+    }
+    .compact-table tbody tr:hover .col-actions {
+        background: #f8faff !important;
+    }
+    .btn-xs {
+        width: 26px; height: 26px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        font-size: 0.7rem;
+        border: none;
+        transition: all 0.15s;
+        vertical-align: middle;
+    }
     .btn-xs.btn-primary { background: #2563eb; color: #fff; }
     .btn-xs.btn-primary:hover { background: #1d4ed8; transform: scale(1.1); }
     .btn-xs.btn-danger { background: #dc2626; color: #fff; }
@@ -399,43 +493,260 @@ include 'header.php';
     .btn-xs.btn-info { background: #0891b2; color: #fff; text-decoration: none; }
     .btn-xs.btn-info:hover { background: #0e7490; transform: scale(1.1); color: #fff; }
 
-    .page-header-compact { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
-    .page-header-compact h1 { font-size: 1.3rem; font-weight: 800; margin: 0; color: #0f172a; }
-    .page-header-compact .count-badge { background: #2563eb; color: #fff; font-size: 0.72rem; padding: 3px 10px; border-radius: 20px; font-weight: 700; margin-left: 6px; }
-    .filter-bar-compact { background: #fff; border-radius: 12px; padding: 10px 14px; border: 1px solid #e2e8f0; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); }
-    .filter-bar-compact .form-control { font-size: 0.8rem; padding: 6px 12px; height: 34px; border-radius: 8px; }
-    .filter-bar-compact .btn { font-size: 0.8rem; padding: 6px 14px; height: 34px; border-radius: 8px; }
-    .compact-pagination { margin-top: 14px; display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
-    .compact-pagination a, .compact-pagination span { padding: 5px 11px; border-radius: 8px; background: #fff; border: 1px solid #e2e8f0; color: #334155; font-size: 0.78rem; font-weight: 600; text-decoration: none; transition: all 0.2s; }
-    .compact-pagination a:hover { background: #eff6ff; border-color: #2563eb; color: #2563eb; }
-    .compact-pagination .active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .page-header-compact {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .page-header-compact h1 {
+        font-size: 1.3rem;
+        font-weight: 800;
+        margin: 0;
+        color: #0f172a;
+    }
+    .page-header-compact .count-badge {
+        background: #2563eb;
+        color: #fff;
+        font-size: 0.72rem;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-weight: 700;
+        margin-left: 6px;
+    }
+    .filter-bar-compact {
+        background: #fff;
+        border-radius: 12px;
+        padding: 10px 14px;
+        border: 1px solid #e2e8f0;
+        margin-bottom: 14px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    }
+    .filter-bar-compact .form-control {
+        font-size: 0.8rem;
+        padding: 6px 12px;
+        height: 34px;
+        border-radius: 8px;
+    }
+    .filter-bar-compact .btn {
+        font-size: 0.8rem;
+        padding: 6px 14px;
+        height: 34px;
+        border-radius: 8px;
+    }
+    .compact-pagination {
+        margin-top: 14px;
+        display: flex;
+        justify-content: center;
+        gap: 4px;
+        flex-wrap: wrap;
+    }
+    .compact-pagination a, .compact-pagination span {
+        padding: 5px 11px;
+        border-radius: 8px;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        color: #334155;
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-decoration: none;
+        transition: all 0.2s;
+    }
+    .compact-pagination a:hover {
+        background: #eff6ff;
+        border-color: #2563eb;
+        color: #2563eb;
+    }
+    .compact-pagination .active {
+        background: #2563eb;
+        color: #fff;
+        border-color: #2563eb;
+    }
     .compact-pagination .disabled { opacity: 0.4; pointer-events: none; }
     .compact-pagination .dots { border: none; background: transparent; }
-    .custom-upload-box { border: 2px dashed #cbd5e1; border-radius: 12px; padding: 18px; text-align: center; background: #f8fafc; transition: all 0.2s; cursor: pointer; }
-    .custom-upload-box:hover { border-color: #2563eb; background: #eff6ff; }
-    .custom-upload-box.danger:hover { border-color: #dc2626; background: #fef2f2; }
+
+    /* ========== CUSTOM FILE UPLOAD UI ========== */
+    .custom-upload-box {
+        border: 2px dashed #cbd5e1;
+        border-radius: 12px;
+        padding: 18px;
+        text-align: center;
+        background: #f8fafc;
+        transition: all 0.2s;
+        cursor: pointer;
+    }
+    .custom-upload-box:hover {
+        border-color: #2563eb;
+        background: #eff6ff;
+    }
+    .custom-upload-box.danger:hover {
+        border-color: #dc2626;
+        background: #fef2f2;
+    }
     .custom-upload-box input[type="file"] { display: none; }
-    .custom-upload-box .upload-icon { font-size: 1.8rem; color: #94a3b8; margin-bottom: 6px; }
+    .custom-upload-box .upload-icon {
+        font-size: 1.8rem;
+        color: #94a3b8;
+        margin-bottom: 6px;
+    }
     .custom-upload-box.danger .upload-icon { color: #dc2626; }
-    .custom-upload-box .upload-text { font-size: 0.85rem; color: #475569; font-weight: 600; }
-    .custom-upload-box .upload-hint { font-size: 0.72rem; color: #94a3b8; margin-top: 4px; }
-    .preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; margin-top: 10px; }
-    .preview-item { position: relative; border-radius: 10px; overflow: hidden; border: 2px solid #e2e8f0; background: #fff; aspect-ratio: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
-    .preview-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .preview-item .file-name { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(15,23,42,0.75); color: #fff; font-size: 0.6rem; padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; backdrop-filter: blur(4px); }
-    .preview-item .remove-btn { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; background: #dc2626; color: #fff; border: 2px solid #fff; font-size: 12px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; box-shadow: 0 2px 6px rgba(220,38,38,0.4); transition: all 0.15s; }
-    .preview-item .remove-btn:hover { background: #b91c1c; transform: scale(1.15); }
-    .preview-item.single .remove-btn { width: 26px; height: 26px; font-size: 14px; }
-    .preview-label { display: block; font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
-    .doc-preview-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: #fef3c7; border: 1px solid #fcd34d; margin-top: 10px; transition: all 0.2s; }
-    .doc-preview-card .doc-icon { width: 42px; height: 42px; background: #dc2626; color: #fff; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
-    .doc-preview-card .doc-info { flex: 1; min-width: 0; }
-    .doc-preview-card .doc-name { font-weight: 700; font-size: 0.82rem; color: #78350f; word-break: break-all; line-height: 1.2; }
-    .doc-preview-card .doc-meta { font-size: 0.7rem; color: #92400e; margin-top: 2px; }
-    .doc-preview-card .doc-remove { width: 32px; height: 32px; border-radius: 8px; background: #dc2626; color: #fff; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; transition: all 0.15s; flex-shrink: 0; }
-    .doc-preview-card .doc-remove:hover { background: #b91c1c; transform: scale(1.1); }
-    .doc-preview-card.marked-remove { background: #fee2e2; border-color: #f87171; opacity: 0.7; }
-    .doc-preview-card.marked-remove .doc-name, .doc-preview-card.marked-remove .doc-meta { text-decoration: line-through; color: #991b1b; }
+    .custom-upload-box .upload-text {
+        font-size: 0.85rem;
+        color: #475569;
+        font-weight: 600;
+    }
+    .custom-upload-box .upload-hint {
+        font-size: 0.72rem;
+        color: #94a3b8;
+        margin-top: 4px;
+    }
+
+    /* Preview grid */
+    .preview-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+    }
+    .preview-item {
+        position: relative;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 2px solid #e2e8f0;
+        background: #fff;
+        aspect-ratio: 1;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+    }
+    .preview-item img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .preview-item .file-name {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: rgba(15,23,42,0.75);
+        color: #fff;
+        font-size: 0.6rem;
+        padding: 3px 5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        backdrop-filter: blur(4px);
+    }
+    .preview-item .remove-btn {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #dc2626;
+        color: #fff;
+        border: 2px solid #fff;
+        font-size: 12px;
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        font-weight: bold;
+        box-shadow: 0 2px 6px rgba(220,38,38,0.4);
+        transition: all 0.15s;
+    }
+    .preview-item .remove-btn:hover {
+        background: #b91c1c;
+        transform: scale(1.15);
+    }
+    .preview-item.single .remove-btn {
+        width: 26px;
+        height: 26px;
+        font-size: 14px;
+    }
+    .preview-label {
+        display: block;
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 6px;
+    }
+
+    /* 🔥 Document preview card */
+    .doc-preview-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #fef3c7;
+        border: 1px solid #fcd34d;
+        margin-top: 10px;
+        transition: all 0.2s;
+    }
+    .doc-preview-card .doc-icon {
+        width: 42px;
+        height: 42px;
+        background: #dc2626;
+        color: #fff;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.1rem;
+        flex-shrink: 0;
+    }
+    .doc-preview-card .doc-info {
+        flex: 1;
+        min-width: 0;
+    }
+    .doc-preview-card .doc-name {
+        font-weight: 700;
+        font-size: 0.82rem;
+        color: #78350f;
+        word-break: break-all;
+        line-height: 1.2;
+    }
+    .doc-preview-card .doc-meta {
+        font-size: 0.7rem;
+        color: #92400e;
+        margin-top: 2px;
+    }
+    .doc-preview-card .doc-remove {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        background: #dc2626;
+        color: #fff;
+        border: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        transition: all 0.15s;
+        flex-shrink: 0;
+    }
+    .doc-preview-card .doc-remove:hover {
+        background: #b91c1c;
+        transform: scale(1.1);
+    }
+    .doc-preview-card.marked-remove {
+        background: #fee2e2;
+        border-color: #f87171;
+        opacity: 0.7;
+    }
+    .doc-preview-card.marked-remove .doc-name,
+    .doc-preview-card.marked-remove .doc-meta {
+        text-decoration: line-through;
+        color: #991b1b;
+    }
 </style>
 
 <div class="container-fluid mt-3">
@@ -499,19 +810,28 @@ include 'header.php';
                         <input type="text" name="location" class="form-control" required value="<?= $edit_mode ? htmlspecialchars($prop['location'] ?? '') : '' ?>">
                     </div>
                     
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <label class="form-label fw-bold">Reserve Price (₹) *</label>
                         <input type="number" name="price" class="form-control" required step="0.01" value="<?= $edit_mode ? ($prop['price'] ?? '') : '' ?>">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <label class="form-label fw-bold">Price per Sq Ft</label>
                         <input type="number" name="reserve_price_per_sqft" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['reserve_price_per_sqft'] ?? '') : '' ?>">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <label class="form-label fw-bold">Area (Sq Ft)</label>
                         <input type="number" name="sqft" class="form-control" value="<?= $edit_mode ? ($prop['sqft'] ?? '') : '' ?>">
                     </div>
-                    <div class="col-md-3">
+                    
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Borrower Name</label>
+                        <input type="text" name="borrower_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['borrower_name'] ?? '') : '' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Bank Name</label>
+                        <input type="text" name="bank_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['bank_name'] ?? '') : '' ?>">
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label fw-bold">Property Type</label>
                         <?php $currentType = $edit_mode ? ($prop['type'] ?? '') : ''; ?>
                         <select name="type" class="form-control">
@@ -523,15 +843,7 @@ include 'header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
-
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Borrower Name</label>
-                        <input type="text" name="borrower_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['borrower_name'] ?? '') : '' ?>">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Bank Name</label>
-                        <input type="text" name="bank_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['bank_name'] ?? '') : '' ?>">
-                    </div>
+                    
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Possession</label>
                         <?php $currentPoss = $edit_mode ? ($prop['possession_type'] ?? '') : ''; ?>
@@ -540,7 +852,6 @@ include 'header.php';
                             <option value="Symbolic" <?= $currentPoss == 'Symbolic' ? 'selected' : '' ?>>Symbolic</option>
                         </select>
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Locality</label>
                         <input type="text" name="locality" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['locality'] ?? '') : '' ?>">
@@ -553,8 +864,6 @@ include 'header.php';
                         <label class="form-label fw-bold">State</label>
                         <input type="text" name="state" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['state'] ?? '') : '' ?>">
                     </div>
-
-                    <!-- Financial & Auction Info -->
                     <div class="col-md-4">
                         <label class="form-label fw-bold">EMD Amount (₹)</label>
                         <input type="number" name="emd_amount" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['emd_amount'] ?? '') : '' ?>">
@@ -563,12 +872,12 @@ include 'header.php';
                         <label class="form-label fw-bold">BID Increment (₹)</label>
                         <input type="number" name="bid_increment" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['bid_increment'] ?? '') : '' ?>">
                     </div>
+                    
                     <div class="col-md-4">
                         <label class="form-label fw-bold">EMD Deadline</label>
                         <input type="text" name="emd_deadline" class="form-control"
                                value="<?= ($edit_mode && !empty($prop['emd_deadline'])) ? date('d/m/Y h:i A', strtotime($prop['emd_deadline'])) : '' ?>">
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Auction Start</label>
                         <input type="text" name="auction_start_time" class="form-control"
@@ -579,19 +888,23 @@ include 'header.php';
                         <input type="text" name="auction_end_time" class="form-control"
                                value="<?= ($edit_mode && !empty($prop['auction_end_time'])) ? date('d/m/Y h:i A', strtotime($prop['auction_end_time'])) : '' ?>">
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Auction Date (DD/MM/YYYY) *</label>
-                        <input type="text" name="auction_date" class="form-control" required
-                               value="<?= ($edit_mode && !empty($prop['auction_date'])) ? date('d/m/Y', strtotime($prop['auction_date'])) : '' ?>">
-                    </div>
-
+                    
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Inspection Date</label>
                         <input type="text" name="inspection_date" class="form-control"
                                value="<?= ($edit_mode && !empty($prop['inspection_date'])) ? date('d/m/Y', strtotime($prop['inspection_date'])) : '' ?>">
                     </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Auction Date (DD/MM/YYYY) *</label>
+                        <input type="text" name="auction_date" class="form-control" required
+                               value="<?= ($edit_mode && !empty($prop['auction_date'])) ? date('d/m/Y', strtotime($prop['auction_date'])) : '' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Contact Number</label>
+                        <input type="text" name="contact_number" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['contact_number'] ?? '') : '' ?>">
+                    </div>
                     
-                    <!-- 🔥 NEW FIELDS -->
+                    <!-- 🔥 NEW FIELDS FROM EXCEL -->
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Inspection Time</label>
                         <input type="text" name="inspection_time" class="form-control" placeholder="e.g. 11am to 4pm" value="<?= $edit_mode ? htmlspecialchars($prop['inspection_time'] ?? '') : '' ?>">
@@ -600,7 +913,6 @@ include 'header.php';
                         <label class="form-label fw-bold">Notice Date</label>
                         <input type="text" name="notice_date" class="form-control" placeholder="DD/MM/YYYY" value="<?= ($edit_mode && !empty($prop['notice_date'])) ? date('d/m/Y', strtotime($prop['notice_date'])) : '' ?>">
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Baanknet Property ID</label>
                         <input type="text" name="baanknet_id" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['baanknet_id'] ?? '') : '' ?>">
@@ -612,20 +924,6 @@ include 'header.php';
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Bank Official Notice Link</label>
                         <input type="url" name="notice_link" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['notice_link'] ?? '') : '' ?>">
-                    </div>
-
-                    <!-- Contact & Visibility -->
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Contact Number</label>
-                        <input type="text" name="contact_number" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['contact_number'] ?? '') : '' ?>">
-                    </div>
-                    <div class="col-md-4 d-flex align-items-center">
-                        <div class="form-check form-switch mt-3">
-                            <input class="form-check-input" type="checkbox" name="show_contact" id="show_contact" value="1" <?= (!$edit_mode || (isset($prop['show_contact']) && $prop['show_contact'])) ? 'checked' : '' ?>>
-                            <label class="form-check-label fw-bold text-success" for="show_contact">
-                                <i class="fas fa-eye"></i> Show Contact to Users
-                            </label>
-                        </div>
                     </div>
                     
                     <div class="col-md-4">
@@ -645,23 +943,34 @@ include 'header.php';
                         <label class="form-label fw-bold text-primary">
                             <i class="fas fa-image me-1"></i> Main / Cover Image
                         </label>
+
                         <div class="custom-upload-box" onclick="document.getElementById('mainImageInput').click();">
                             <div class="upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
                             <div class="upload-text">Click to select image</div>
                             <div class="upload-hint">JPG, PNG, WEBP, GIF • Max 5MB • Saved to Cloud</div>
-                            <input type="file" name="image" id="mainImageInput" accept="image/*" onchange="handleMainImageSelect(this)">
+                            <input type="file" name="image" id="mainImageInput" accept="image/*"
+                                   onchange="handleMainImageSelect(this)">
                         </div>
+
                         <div class="preview-grid" id="mainImagePreview"></div>
 
                         <?php if ($edit_mode && !empty($prop['image_url'])): ?>
                             <div class="mt-3 p-3 rounded-3" style="background:#f0fdf4; border:1px solid #86efac;">
-                                <span class="preview-label"><i class="fas fa-server me-1"></i> Current on Server</span>
+                                <span class="preview-label">
+                                    <i class="fas fa-server me-1"></i> Current on Server
+                                </span>
                                 <div class="d-flex align-items-center gap-3">
-                                    <img src="<?= htmlspecialchars($prop['image_url']) ?>" alt="Current" style="width:70px; height:70px; object-fit:cover; border-radius:10px; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                                    <img src="<?= htmlspecialchars($prop['image_url']) ?>"
+                                         alt="Current"
+                                         style="width:70px; height:70px; object-fit:cover; border-radius:10px; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
                                     <div>
                                         <div class="form-check">
-                                            <input type="checkbox" name="remove_image" value="1" class="form-check-input" id="remove_image" onchange="toggleServerMainRemoval(this)">
-                                            <label class="form-check-label small text-danger fw-bold" for="remove_image"><i class="fas fa-trash me-1"></i> Remove This Cover</label>
+                                            <input type="checkbox" name="remove_image" value="1"
+                                                   class="form-check-input" id="remove_image"
+                                                   onchange="toggleServerMainRemoval(this)">
+                                            <label class="form-check-label small text-danger fw-bold" for="remove_image">
+                                                <i class="fas fa-trash me-1"></i> Remove This Cover
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
@@ -676,22 +985,34 @@ include 'header.php';
                         <label class="form-label fw-bold text-success">
                             <i class="fas fa-images me-1"></i> Gallery Images (Multiple)
                         </label>
+
                         <div class="custom-upload-box" onclick="document.getElementById('galleryInput').click();">
                             <div class="upload-icon"><i class="fas fa-images"></i></div>
                             <div class="upload-text">Click to select multiple images</div>
                             <div class="upload-hint">एक साथ कई images select करें • Cloud</div>
-                            <input type="file" name="images[]" id="galleryInput" accept="image/*" multiple onchange="handleGallerySelect(this)">
+                            <input type="file" name="images[]" id="galleryInput" accept="image/*" multiple
+                                   onchange="handleGallerySelect(this)">
                         </div>
+
                         <div class="preview-grid" id="galleryPreview"></div>
 
                         <?php if ($edit_mode && !empty($existing_images)): ?>
                             <div class="mt-3 p-3 rounded-3" style="background:#eff6ff; border:1px solid #93c5fd;">
-                                <span class="preview-label"><i class="fas fa-server me-1"></i> Current Gallery on Server (<?= count($existing_images) ?>)</span>
+                                <span class="preview-label">
+                                    <i class="fas fa-server me-1"></i> Current Gallery on Server (<?= count($existing_images) ?>)
+                                </span>
                                 <div class="d-flex flex-wrap gap-2">
                                     <?php foreach ($existing_images as $img): ?>
                                         <div style="position:relative;">
-                                            <img src="<?= htmlspecialchars($img['image_url']) ?>" alt="Gallery" style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
-                                            <a href="delete_property_image.php?id=<?= $img['id'] ?>&prop=<?= $prop['id'] ?>" onclick="return confirm('Delete this image from cloud?')" style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; font-size:11px; text-align:center; line-height:22px; text-decoration:none; font-weight:bold; box-shadow:0 2px 6px rgba(220,38,38,0.4);" title="Delete from server">×</a>
+                                            <img src="<?= htmlspecialchars($img['image_url']) ?>"
+                                                 alt="Gallery"
+                                                 style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
+                                            <a href="delete_property_image.php?id=<?= $img['id'] ?>&prop=<?= $prop['id'] ?>"
+                                               onclick="return confirm('Delete this image from cloud?')"
+                                               style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; font-size:11px; text-align:center; line-height:22px; text-decoration:none; font-weight:bold; box-shadow:0 2px 6px rgba(220,38,38,0.4);"
+                                               title="Delete from server">
+                                                ×
+                                            </a>
                                         </div>
                                     <?php endforeach; ?>
                                 </div>
@@ -706,12 +1027,16 @@ include 'header.php';
                         <label class="form-label fw-bold text-danger">
                             <i class="fas fa-file-pdf me-1"></i> Admin Document (PDF/JPG/PNG - Only for Admins)
                         </label>
+
                         <div class="custom-upload-box danger" onclick="document.getElementById('adminDocInput').click();">
                             <div class="upload-icon"><i class="fas fa-file-upload"></i></div>
                             <div class="upload-text">Click to select document</div>
                             <div class="upload-hint">PDF, JPG, JPEG, PNG • Max 10MB • Saved to Cloud</div>
-                            <input type="file" name="admin_document" id="adminDocInput" accept=".pdf,.jpg,.jpeg,.png" onchange="handleAdminDocSelect(this)">
+                            <input type="file" name="admin_document" id="adminDocInput" 
+                                   accept=".pdf,.jpg,.jpeg,.png"
+                                   onchange="handleAdminDocSelect(this)">
                         </div>
+
                         <div id="adminDocPreview"></div>
 
                         <?php if ($edit_mode && !empty($prop['admin_document'])): 
@@ -721,9 +1046,13 @@ include 'header.php';
                             $doc_name = basename(parse_url($prop['admin_document'], PHP_URL_PATH));
                         ?>
                             <div class="doc-preview-card" id="serverDocCard">
-                                <div class="doc-icon"><i class="fas <?= $doc_icon ?>"></i></div>
+                                <div class="doc-icon">
+                                    <i class="fas <?= $doc_icon ?>"></i>
+                                </div>
                                 <div class="doc-info">
-                                    <div class="doc-name"><?= htmlspecialchars($doc_name) ?></div>
+                                    <div class="doc-name">
+                                        <?= htmlspecialchars($doc_name) ?>
+                                    </div>
                                     <div class="doc-meta">
                                         <i class="fas fa-cloud me-1"></i> On Cloud
                                         <?php if ($doc_exists): ?>
@@ -733,10 +1062,19 @@ include 'header.php';
                                         <?php endif; ?>
                                     </div>
                                 </div>
-                                <input type="checkbox" name="remove_admin_document" value="1" id="remove_admin_document" style="display:none;">
-                                <button type="button" class="doc-remove" onclick="toggleAdminDocRemove()" id="adminDocRemoveBtn" title="Remove this document"><i class="fas fa-trash"></i></button>
+                                <input type="checkbox" name="remove_admin_document" value="1"
+                                       id="remove_admin_document" style="display:none;">
+                                <button type="button" class="doc-remove" 
+                                        onclick="toggleAdminDocRemove()" 
+                                        id="adminDocRemoveBtn"
+                                        title="Remove this document">
+                                    <i class="fas fa-trash"></i>
+                                </button>
                             </div>
-                            <small class="text-muted d-block mt-2" style="font-size:0.7rem;"><i class="fas fa-info-circle me-1"></i> Trash icon दबाने पर submit के बाद document cloud से हट जाएगा</small>
+                            <small class="text-muted d-block mt-2" style="font-size:0.7rem;">
+                                <i class="fas fa-info-circle me-1"></i>
+                                Trash icon दबाने पर submit के बाद document cloud से हट जाएगा
+                            </small>
                         <?php endif; ?>
                     </div>
 
@@ -826,7 +1164,10 @@ include 'header.php';
                             <td class="col-id"><?= htmlspecialchars($row['id'] ?? '') ?></td>
                             <td class="col-img">
                                 <?php if ($has_main_img): ?>
-                                    <img src="<?= htmlspecialchars($row['image_url']) ?>" alt="img" loading="lazy" onclick="window.open(this.src, '_blank')">
+                                    <img src="<?= htmlspecialchars($row['image_url']) ?>"
+                                         alt="img"
+                                         loading="lazy"
+                                         onclick="window.open(this.src, '_blank')">
                                 <?php else: ?>
                                     <div class="no-img">NO</div>
                                 <?php endif; ?>
@@ -870,7 +1211,8 @@ include 'header.php';
                             </td>
                             <td class="col-doc">
                                 <?php if ($has_doc): ?>
-                                    <a href="<?= htmlspecialchars($row['admin_document']) ?>" target="_blank" class="btn-xs btn-info" title="View Admin Document">
+                                    <a href="<?= htmlspecialchars($row['admin_document']) ?>" target="_blank" 
+                                       class="btn-xs btn-info" title="View Admin Document">
                                         <i class="fas fa-file-pdf"></i>
                                     </a>
                                 <?php else: ?>
@@ -882,7 +1224,9 @@ include 'header.php';
                                     <i class="fas fa-edit"></i>
                                 </a>
                                 <?php if ($is_admin): ?>
-                                    <a href="properties.php?delete=<?= $row['id'] ?>" class="btn-xs btn-danger" onclick="return confirm('Delete this property?\n\nAll images and documents will be deleted from cloud too!')" title="Delete Property">
+                                    <a href="properties.php?delete=<?= $row['id'] ?>" class="btn-xs btn-danger" 
+                                       onclick="return confirm('Delete this property?\n\nAll images and documents will be deleted from cloud too!')" 
+                                       title="Delete Property">
                                         <i class="fas fa-trash"></i>
                                     </a>
                                 <?php endif; ?>
@@ -897,26 +1241,39 @@ include 'header.php';
         <?php if ($total_pages > 1): ?>
             <div class="compact-pagination">
                 <?php if ($page > 1): ?>
-                    <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page - 1])) ?>"><i class="fas fa-chevron-left"></i></a>
+                    <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page - 1])) ?>">
+                        <i class="fas fa-chevron-left"></i>
+                    </a>
                 <?php else: ?>
                     <span class="disabled"><i class="fas fa-chevron-left"></i></span>
                 <?php endif; ?>
+
                 <?php
-                $start = max(1, $page - 3); $end = min($total_pages, $page + 3);
+                $start = max(1, $page - 3);
+                $end = min($total_pages, $page + 3);
+
                 if ($start > 1): ?>
                     <a href="?<?= http_build_query(array_merge($_GET, ['page' => 1])) ?>">1</a>
                     <?php if ($start > 2): ?><span class="dots">...</span><?php endif; ?>
                 <?php endif;
+
                 for ($i = $start; $i <= $end; $i++): ?>
-                    <?php if ($i == $page): ?><span class="active"><?= $i ?></span>
-                    <?php else: ?><a href="?<?= http_build_query(array_merge($_GET, ['page' => $i])) ?>"><?= $i ?></a><?php endif; ?>
+                    <?php if ($i == $page): ?>
+                        <span class="active"><?= $i ?></span>
+                    <?php else: ?>
+                        <a href="?<?= http_build_query(array_merge($_GET, ['page' => $i])) ?>"><?= $i ?></a>
+                    <?php endif; ?>
                 <?php endfor;
+
                 if ($end < $total_pages): ?>
                     <?php if ($end < $total_pages - 1): ?><span class="dots">...</span><?php endif; ?>
                     <a href="?<?= http_build_query(array_merge($_GET, ['page' => $total_pages])) ?>"><?= $total_pages ?></a>
                 <?php endif; ?>
+
                 <?php if ($page < $total_pages): ?>
-                    <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page + 1])) ?>"><i class="fas fa-chevron-right"></i></a>
+                    <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page + 1])) ?>">
+                        <i class="fas fa-chevron-right"></i>
+                    </a>
                 <?php else: ?>
                     <span class="disabled"><i class="fas fa-chevron-right"></i></span>
                 <?php endif; ?>
@@ -936,89 +1293,215 @@ include 'header.php';
 <!-- 🔥 JAVASCRIPT                                                -->
 <!-- ============================================================ -->
 <script>
-// (यहाँ अपना पुराना JavaScript वैसा ही रखें)
+// ============================================================
+// MAIN IMAGE — Select + Preview + Remove
+// ============================================================
 function handleMainImageSelect(input) {
     const preview = document.getElementById('mainImagePreview');
     preview.innerHTML = '';
+
     if (input.files && input.files[0]) {
         const file = input.files[0];
-        if (file.size > 5 * 1024 * 1024) { alert('❌ Image is too large. Max 5MB allowed.'); input.value = ''; return; }
+        if (file.size > 5 * 1024 * 1024) {
+            alert('❌ Image is too large. Max 5MB allowed.');
+            input.value = '';
+            return;
+        }
         const reader = new FileReader();
         reader.onload = function(e) {
             const item = document.createElement('div');
             item.className = 'preview-item single';
-            item.innerHTML = `<img src="${e.target.result}" alt="Preview"><div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div><button type="button" class="remove-btn" onclick="removeMainImage(event)" title="Remove this image">×</button>`;
+            item.innerHTML = `
+                <img src="${e.target.result}" alt="Preview">
+                <div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+                <button type="button" class="remove-btn" onclick="removeMainImage(event)" title="Remove this image">×</button>
+            `;
             preview.appendChild(item);
         };
         reader.readAsDataURL(file);
     }
 }
-function removeMainImage(event) { event.stopPropagation(); document.getElementById('mainImageInput').value = ''; document.getElementById('mainImagePreview').innerHTML = ''; }
 
+function removeMainImage(event) {
+    event.stopPropagation();
+    const input = document.getElementById('mainImageInput');
+    input.value = '';
+    document.getElementById('mainImagePreview').innerHTML = '';
+}
+
+// ============================================================
+// GALLERY — Multiple Select + Preview + Individual Remove
+// ============================================================
 let galleryFiles = [];
+
 function handleGallerySelect(input) {
     if (!input.files) return;
+
     const existingNames = galleryFiles.map(f => f.name + '_' + f.size);
     for (let i = 0; i < input.files.length; i++) {
         const f = input.files[i];
-        if (f.size > 5 * 1024 * 1024) { alert(`❌ "${f.name}" is too large (Max 5MB)`); continue; }
+        if (f.size > 5 * 1024 * 1024) {
+            alert(`❌ "${f.name}" is too large (Max 5MB)`);
+            continue;
+        }
         const key = f.name + '_' + f.size;
-        if (!existingNames.includes(key)) { galleryFiles.push(f); existingNames.push(key); }
+        if (!existingNames.includes(key)) {
+            galleryFiles.push(f);
+            existingNames.push(key);
+        }
     }
-    renderGalleryPreview(); syncGalleryInput();
+    renderGalleryPreview();
+    syncGalleryInput();
 }
+
 function renderGalleryPreview() {
-    const preview = document.getElementById('galleryPreview'); preview.innerHTML = '';
+    const preview = document.getElementById('galleryPreview');
+    preview.innerHTML = '';
+
     if (galleryFiles.length > 0) {
-        const label = document.createElement('div'); label.className = 'preview-label'; label.style.gridColumn = '1 / -1';
+        const label = document.createElement('div');
+        label.className = 'preview-label';
+        label.style.gridColumn = '1 / -1';
         label.innerHTML = `<i class="fas fa-eye me-1"></i> New selection (${galleryFiles.length}) — not uploaded yet`;
         preview.appendChild(label);
     }
+
     galleryFiles.forEach((file, idx) => {
         const reader = new FileReader();
         reader.onload = function(e) {
-            const item = document.createElement('div'); item.className = 'preview-item';
-            item.innerHTML = `<img src="${e.target.result}" alt="Preview"><div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div><button type="button" class="remove-btn" onclick="removeGalleryImage(event, ${idx})" title="Remove this image">×</button>`;
+            const item = document.createElement('div');
+            item.className = 'preview-item';
+            item.innerHTML = `
+                <img src="${e.target.result}" alt="Preview">
+                <div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+                <button type="button" class="remove-btn" onclick="removeGalleryImage(event, ${idx})" title="Remove this image">×</button>
+            `;
             preview.appendChild(item);
         };
         reader.readAsDataURL(file);
     });
 }
-function removeGalleryImage(event, idx) { event.stopPropagation(); galleryFiles.splice(idx, 1); renderGalleryPreview(); syncGalleryInput(); }
-function syncGalleryInput() { const input = document.getElementById('galleryInput'); const dt = new DataTransfer(); galleryFiles.forEach(f => dt.items.add(f)); input.files = dt.files; }
 
+function removeGalleryImage(event, idx) {
+    event.stopPropagation();
+    galleryFiles.splice(idx, 1);
+    renderGalleryPreview();
+    syncGalleryInput();
+}
+
+function syncGalleryInput() {
+    const input = document.getElementById('galleryInput');
+    const dt = new DataTransfer();
+    galleryFiles.forEach(f => dt.items.add(f));
+    input.files = dt.files;
+}
+
+// ============================================================
+// 🔥 ADMIN DOCUMENT — Select + Preview + Remove
+// ============================================================
 function handleAdminDocSelect(input) {
-    const preview = document.getElementById('adminDocPreview'); preview.innerHTML = '';
+    const preview = document.getElementById('adminDocPreview');
+    preview.innerHTML = '';
+
     if (input.files && input.files[0]) {
         const file = input.files[0];
-        if (file.size > 10 * 1024 * 1024) { alert('❌ Document is too large. Max 10MB allowed.'); input.value = ''; return; }
-        const ext = file.name.split('.').pop().toLowerCase(); const icon = (ext === 'pdf') ? 'fa-file-pdf' : 'fa-file-image';
-        const card = document.createElement('div'); card.className = 'doc-preview-card'; card.id = 'newDocCard';
-        card.innerHTML = `<div class="doc-icon"><i class="fas ${icon}"></i></div><div class="doc-info"><div class="doc-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div><div class="doc-meta"><i class="fas fa-cloud-upload-alt me-1"></i> New selection • ${(file.size / 1024).toFixed(0)} KB</div></div><button type="button" class="doc-remove" onclick="removeNewAdminDoc(event)" title="Remove this document"><i class="fas fa-trash"></i></button>`;
+        if (file.size > 10 * 1024 * 1024) {
+            alert('❌ Document is too large. Max 10MB allowed.');
+            input.value = '';
+            return;
+        }
+        const ext = file.name.split('.').pop().toLowerCase();
+        const icon = (ext === 'pdf') ? 'fa-file-pdf' : 'fa-file-image';
+
+        const card = document.createElement('div');
+        card.className = 'doc-preview-card';
+        card.id = 'newDocCard';
+        card.innerHTML = `
+            <div class="doc-icon"><i class="fas ${icon}"></i></div>
+            <div class="doc-info">
+                <div class="doc-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
+                <div class="doc-meta">
+                    <i class="fas fa-cloud-upload-alt me-1"></i> New selection • 
+                    ${(file.size / 1024).toFixed(0)} KB
+                </div>
+            </div>
+            <button type="button" class="doc-remove" onclick="removeNewAdminDoc(event)" title="Remove this document">
+                <i class="fas fa-trash"></i>
+            </button>
+        `;
         preview.appendChild(card);
     }
 }
-function removeNewAdminDoc(event) { event.stopPropagation(); document.getElementById('adminDocInput').value = ''; document.getElementById('adminDocPreview').innerHTML = ''; }
 
+function removeNewAdminDoc(event) {
+    event.stopPropagation();
+    const input = document.getElementById('adminDocInput');
+    input.value = '';
+    document.getElementById('adminDocPreview').innerHTML = '';
+}
+
+// 🔥 Toggle remove state for EXISTING server document
 function toggleAdminDocRemove() {
-    const checkbox = document.getElementById('remove_admin_document'); const card = document.getElementById('serverDocCard'); const btn = document.getElementById('adminDocRemoveBtn');
+    const checkbox = document.getElementById('remove_admin_document');
+    const card = document.getElementById('serverDocCard');
+    const btn = document.getElementById('adminDocRemoveBtn');
+
     if (checkbox.checked) {
-        checkbox.checked = false; card.classList.remove('marked-remove'); btn.innerHTML = '<i class="fas fa-trash"></i>'; btn.title = 'Remove this document'; btn.style.background = '#dc2626';
+        checkbox.checked = false;
+        card.classList.remove('marked-remove');
+        btn.innerHTML = '<i class="fas fa-trash"></i>';
+        btn.title = 'Remove this document';
+        btn.style.background = '#dc2626';
     } else {
-        if (!confirm('⚠️ क्या आप इस admin document को cloud से हटाना चाहते हैं?\n\nSubmit करते ही यह cloud storage से हट जाएगा।')) return;
-        checkbox.checked = true; card.classList.add('marked-remove'); btn.innerHTML = '<i class="fas fa-undo"></i>'; btn.title = 'Undo remove'; btn.style.background = '#059669';
+        if (!confirm('⚠️ क्या आप इस admin document को cloud से हटाना चाहते हैं?\n\nSubmit करते ही यह cloud storage से हट जाएगा।')) {
+            return;
+        }
+        checkbox.checked = true;
+        card.classList.add('marked-remove');
+        btn.innerHTML = '<i class="fas fa-undo"></i>';
+        btn.title = 'Undo remove';
+        btn.style.background = '#059669';
     }
 }
+
+// ============================================================
+// SERVER IMAGE REMOVAL — Visual feedback
+// ============================================================
 function toggleServerMainRemoval(checkbox) {
-    const container = checkbox.closest('.p-3'); const img = container.querySelector('img');
-    if (checkbox.checked) { img.style.opacity = '0.3'; img.style.filter = 'grayscale(1)'; container.style.background = '#fef2f2'; container.style.borderColor = '#fecaca'; }
-    else { img.style.opacity = '1'; img.style.filter = 'none'; container.style.background = '#f0fdf4'; container.style.borderColor = '#86efac'; }
+    const container = checkbox.closest('.p-3');
+    const img = container.querySelector('img');
+    if (checkbox.checked) {
+        img.style.opacity = '0.3';
+        img.style.filter = 'grayscale(1)';
+        container.style.background = '#fef2f2';
+        container.style.borderColor = '#fecaca';
+    } else {
+        img.style.opacity = '1';
+        img.style.filter = 'none';
+        container.style.background = '#f0fdf4';
+        container.style.borderColor = '#86efac';
+    }
 }
-function escapeHtml(str) { return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+// ============================================================
+// HELPERS
+// ============================================================
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 document.addEventListener('DOMContentLoaded', function() {
     const forms = document.querySelectorAll('form[enctype="multipart/form-data"]');
-    forms.forEach(form => { form.addEventListener('submit', function() { syncGalleryInput(); }); });
+    forms.forEach(form => {
+        form.addEventListener('submit', function() {
+            syncGalleryInput();
+        });
+    });
 });
 </script>
 
