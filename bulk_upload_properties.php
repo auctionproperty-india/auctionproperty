@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // 📤 Bulk Upload Properties – 2 Tabs (Convert + Upload)
-// Pure PHP XLSX Reader + Auto Start/End Date + Robust Column Mapping
+// Pure PHP XLSX Reader + Auto Start/End Date + Debug Mode
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -77,7 +77,6 @@ function parseDate($dateStr) {
         if ($d > 12 && $mo <= 12) {
             // day first
         } elseif ($mo > 12 && $d <= 12) {
-            // month first -> swap
             $tmp = $d; $d = $mo; $mo = $tmp;
         }
         if (!checkdate($mo, $d, $y)) return null;
@@ -148,7 +147,7 @@ function detectDelimiter($filepath) {
 }
 
 // ============================================================
-// PURE PHP ZIP READER
+// PURE PHP ZIP READER (Case-insensitive entry lookup)
 // ============================================================
 function readZipEntry($zipFile, $entryName) {
     $data = @file_get_contents($zipFile);
@@ -174,7 +173,9 @@ function readZipEntry($zipFile, $entryName) {
         $commentLen = unpack('v', substr($data, $pos + 32, 2))[1];
         $localHeaderOffset = unpack('V', substr($data, $pos + 42, 4))[1];
         $fileName = substr($data, $pos + 46, $fileNameLen);
-        if ($fileName === $entryName) {
+        
+        // Case-insensitive match
+        if (strtolower($fileName) === strtolower($entryName)) {
             if ($localHeaderOffset + 30 > $len) return false;
             if (substr($data, $localHeaderOffset, 4) !== "PK\x03\x04") return false;
             $localFileNameLen = unpack('v', substr($data, $localHeaderOffset + 26, 2))[1];
@@ -204,6 +205,7 @@ function colLetterToIndex($letters) {
 
 function readXlsxFile($filepath, $preferredSheet = 'MASTER') {
     $ssXml = readZipEntry($filepath, 'xl/sharedStrings.xml');
+    if ($ssXml === false) $ssXml = readZipEntry($filepath, 'xl/SharedStrings.xml');
     $ss = [];
     if ($ssXml !== false) {
         $xml = @simplexml_load_string($ssXml);
@@ -281,20 +283,28 @@ function parseSheetXml($sheetXml, $ss) {
 }
 
 function readCsvRows($filepath) {
-    $handle = fopen($filepath, 'r');
-    if (!$handle) throw new Exception("Cannot open file");
-    $delim = detectDelimiter($filepath);
+    // Normalize line endings
+    $content = file_get_contents($filepath);
+    if ($content === false) throw new Exception("Cannot open file");
+    $content = str_replace(["\r\n", "\r"], "\n", $content);
+    $tmp = tempnam(sys_get_temp_dir(), 'csv_');
+    file_put_contents($tmp, $content);
+    
+    $handle = fopen($tmp, 'r');
+    if (!$handle) throw new Exception("Cannot open temp file");
+    $delim = detectDelimiter($tmp);
     $rows = [];
     while (($row = fgetcsv($handle, 0, $delim)) !== false) $rows[] = $row;
     fclose($handle);
+    unlink($tmp);
     return $rows;
 }
 
 // ============================================================
-// 🔥 CONVERT MASTER → BULK CSV (Robust Mapping & Title Generation)
+// 🔥 CONVERT MASTER → BULK CSV (With Detailed Debug)
 // ============================================================
 function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
-    if (empty($rows)) return [null, 0, 0, []];
+    if (empty($rows)) return [null, 0, 0, ['File is empty']];
 
     $headerIdx = 0;
     foreach ($rows as $i => $row) {
@@ -310,7 +320,7 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     
     foreach ($headerRow as $idx => $col) {
         $c = strtolower(trim($col));
-        $c_norm = str_replace(['_', '-', '(', ')', '₹'], ' ', $c);
+        $c_norm = str_replace(['_', '-', '(', ')', '₹', ':', '/'], ' ', $c);
         $c_norm = preg_replace('/\s+/', ' ', trim($c_norm));
         
         if (strpos($c_norm, 'bank') !== false && !isset($colMap['bank'])) $colMap['bank'] = $idx;
@@ -338,6 +348,11 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         if ($c_norm === 'title' && !isset($colMap['title'])) $colMap['title'] = $idx;
         if ($c_norm === 'description' && !isset($colMap['description'])) $colMap['description'] = $idx;
         if ($c_norm === 'location' && !isset($colMap['location'])) $colMap['location'] = $idx;
+    }
+
+    // If no mapping found, return debug info
+    if (empty($colMap['price']) && empty($colMap['auction_date'])) {
+        return [null, 0, 1, ['No header mapping found. Header row: ' . implode(', ', array_slice($headerRow, 0, 10))]];
     }
 
     $out = "\xEF\xBB\xBF";
@@ -381,17 +396,23 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         $tL = strtolower($type);
         $pL = strtolower($priceRaw);
         $priceClean = preg_replace('/[^0-9.]/', '', $priceRaw);
-        if ($tL === 'club case' || $tL === 'club' || $pL === 'club' || $pL === 'club case' || empty($priceRaw) || !is_numeric($priceClean)) {
+        
+        if ($tL === 'club case' || $tL === 'club' || $pL === 'club' || $pL === 'club case') {
             $skipCount++;
-            $skipRows[] = "Row " . ($i + 1) . ": Skipped (Club/Invalid Price)";
+            $skipRows[] = "Row " . ($i + 1) . ": Skipped (Club Case)";
+            continue;
+        }
+        if (empty($priceRaw) || !is_numeric($priceClean)) {
+            $skipCount++;
+            $skipRows[] = "Row " . ($i + 1) . ": Skipped (Invalid Price: '$priceRaw')";
             continue;
         }
 
         $price = extractNumber($priceRaw);
-        if ($price <= 0) { $skipCount++; continue; }
+        if ($price <= 0) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Skipped (Price <= 0)"; continue; }
 
         $auctionDate = parseDate($dateRaw);
-        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Date ($dateRaw)"; continue; }
+        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Auction Date ('$dateRaw')"; continue; }
 
         $normalizedType = normalizeType($type);
         $sqft = extractNumber($areaRaw);
@@ -633,10 +654,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         if (empty($rows)) throw new Exception("File में Data नहीं मिला");
 
         list($csvData, $validCount, $skipCount, $skipRows) = convertMasterToBulkCsv($rows, 'PNB Housing');
-        if ($validCount === 0) throw new Exception("कोई Valid Property नहीं मिली (सभी rows invalid या क्लब केस हैं)");
-
+        
+        // 🔥 Don't throw on validCount=0; show skipRows instead
         $convertReport = ['valid' => $validCount, 'skip' => $skipCount, 'skip_rows' => $skipRows];
-        $csvFileName = 'bulk_upload_ready_' . date('Y-m-d_H-i-s') . '.csv';
+        if ($validCount > 0) {
+            $csvFileName = 'bulk_upload_ready_' . date('Y-m-d_H-i-s') . '.csv';
+        } else {
+            $convertError = "कोई Valid Property नहीं मिली। नीचे Skipped Rows की लिस्ट देखें:";
+        }
     } catch (Exception $e) {
         $convertError = $e->getMessage();
     }
@@ -736,38 +761,44 @@ include 'header.php';
         <?php endif; ?>
 
         <?php if ($convertReport): ?>
-            <div class="report-card report-success">
-                <h5>✅ Conversion Successful!</h5>
-                <p class="mb-1"><strong>Valid Properties:</strong> <span class="text-success fw-bold"><?= $convertReport['valid'] ?></span></p>
-                <p class="mb-0"><strong>Skipped (Club/Invalid):</strong> <span class="text-warning fw-bold"><?= $convertReport['skip'] ?></span></p>
-            </div>
+            <?php if ($convertReport['valid'] > 0): ?>
+                <div class="report-card report-success">
+                    <h5>✅ Conversion Successful!</h5>
+                    <p class="mb-1"><strong>Valid Properties:</strong> <span class="text-success fw-bold"><?= $convertReport['valid'] ?></span></p>
+                    <p class="mb-0"><strong>Skipped (Club/Invalid):</strong> <span class="text-warning fw-bold"><?= $convertReport['skip'] ?></span></p>
+                </div>
+            <?php endif; ?>
 
             <?php if (!empty($convertReport['skip_rows'])): ?>
                 <div class="report-card report-warning">
-                    <h6>⚠️ Skipped Rows (पहली 15)</h6>
-                    <ul class="mb-0" style="max-height: 200px; overflow-y: auto; font-size: 0.85rem;">
-                        <?php foreach (array_slice($convertReport['skip_rows'], 0, 15) as $s): ?>
+                    <h6>⚠️ Skipped Rows (पहली 20)</h6>
+                    <ul class="mb-0" style="max-height: 300px; overflow-y: auto; font-size: 0.85rem;">
+                        <?php foreach (array_slice($convertReport['skip_rows'], 0, 20) as $s): ?>
                             <li><?= htmlspecialchars($s) ?></li>
                         <?php endforeach; ?>
                     </ul>
                 </div>
             <?php endif; ?>
 
-            <div class="card-conv text-center">
-                <h5 class="fw-bold mb-3"><i class="fas fa-download me-2"></i> CSV Download करें</h5>
-                <form method="POST">
-                    <input type="hidden" name="download" value="1">
-                    <input type="hidden" name="filename" value="<?= htmlspecialchars($csvFileName) ?>">
-                    <input type="hidden" name="csv_content" value="<?= htmlspecialchars($csvData) ?>">
-                    <button type="submit" class="btn-success-custom">
-                        <i class="fas fa-download me-2"></i> Download Bulk Upload CSV
-                    </button>
-                </form>
-                <p class="text-muted mt-3 mb-0" style="font-size: 0.85rem;">
-                    CSV Download होने के बाद Excel में खोलें, Verify करें, फिर <strong>Step 2 Tab</strong> में Upload करें।
-                </p>
-            </div>
-        <?php else: ?>
+            <?php if ($convertReport['valid'] > 0): ?>
+                <div class="card-conv text-center">
+                    <h5 class="fw-bold mb-3"><i class="fas fa-download me-2"></i> CSV Download करें</h5>
+                    <form method="POST">
+                        <input type="hidden" name="download" value="1">
+                        <input type="hidden" name="filename" value="<?= htmlspecialchars($csvFileName) ?>">
+                        <input type="hidden" name="csv_content" value="<?= htmlspecialchars($csvData) ?>">
+                        <button type="submit" class="btn-success-custom">
+                            <i class="fas fa-download me-2"></i> Download Bulk Upload CSV
+                        </button>
+                    </form>
+                    <p class="text-muted mt-3 mb-0" style="font-size: 0.85rem;">
+                        CSV Download होने के बाद Excel में खोलें, Verify करें, फिर <strong>Step 2 Tab</strong> में Upload करें।
+                    </p>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <?php if (!$convertReport || $convertReport['valid'] == 0): ?>
             <div class="card-conv">
                 <form method="POST" enctype="multipart/form-data" id="convForm">
                     <input type="hidden" name="action" value="convert">
