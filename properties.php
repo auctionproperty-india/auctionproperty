@@ -10,6 +10,57 @@ if (!isset($_SESSION['user_id']) || ($_SESSION['role'] != 'admin' && $_SESSION['
 $user_id = $_SESSION['user_id'];
 $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 
+// ============================================================
+// 🔥 STRICT EDIT PASSWORD PROTECTION LOGIC
+// ============================================================
+$requires_edit_password = false;
+$password_error = '';
+$edit_mode = false;
+$prop = null;
+$existing_images = [];
+$edit_id_to_pass = 0;
+
+// 1. Check if user clicked Edit
+if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
+    $edit_id_to_pass = (int)$_GET['edit'];
+    $requires_edit_password = true; // Always ask for password first
+}
+
+// 2. Handle Password Verification
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'verify_edit_password') {
+    $admin_password = $_POST['admin_password'] ?? '';
+    $edit_id = (int)($_POST['edit_id'] ?? 0);
+    $edit_id_to_pass = $edit_id;
+    
+    $stmt = $pdo->prepare("SELECT password FROM users WHERE id = ?");
+    $stmt->execute([$user_id]);
+    $admin = $stmt->fetch();
+
+    if ($admin && password_verify($admin_password, $admin['password'])) {
+        // Password is correct! Load the data and show form
+        $requires_edit_password = false; 
+        $edit_mode = true;
+        
+        $stmt = $pdo->prepare("SELECT * FROM properties WHERE id = ?");
+        $stmt->execute([$edit_id]);
+        $prop = $stmt->fetch();
+        
+        if ($prop) {
+            try {
+                $img_stmt = $pdo->prepare("SELECT * FROM property_images WHERE property_id = ? ORDER BY display_order ASC, id ASC");
+                $img_stmt->execute([$edit_id]);
+                $existing_images = $img_stmt->fetchAll();
+            } catch (Exception $e) {}
+        } else {
+            die("Property not found!");
+        }
+    } else {
+        $password_error = "❌ Incorrect admin password! Access denied.";
+        // $requires_edit_password remains true so the form stays locked
+    }
+}
+// ============================================================
+
 $property_types = [
     'Flat', 'Plot', 'Shop', 'Land', 'House', 'Land & Building',
     'Car/Vehicle', 'Commercial', 'Office', 'Row House', 'Bungalow', 'Other',
@@ -65,28 +116,8 @@ if (!empty($properties)) {
     } catch (Exception $e) {}
 }
 
-// Handle Add/Edit
-$edit_mode = false;
-$prop = null;
-$existing_images = [];
-
-if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
-    $edit_id = (int)$_GET['edit'];
-    $stmt = $pdo->prepare("SELECT * FROM properties WHERE id = ?");
-    $stmt->execute([$edit_id]);
-    $prop = $stmt->fetch();
-    if ($prop) {
-        $edit_mode = true;
-        try {
-            $img_stmt = $pdo->prepare("SELECT * FROM property_images WHERE property_id = ? ORDER BY display_order ASC, id ASC");
-            $img_stmt->execute([$edit_id]);
-            $existing_images = $img_stmt->fetchAll();
-        } catch (Exception $e) {}
-    }
-}
-
 // ============================================================
-// Handle Delete Property (admin only) — deletes files from Supabase too
+// Handle Delete Property (admin only)
 // ============================================================
 if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
     $delete_id = (int)$_GET['delete'];
@@ -179,9 +210,14 @@ function parseDateTimeFlexible($str) {
 }
 
 // ============================================================
-// Handle Form Submission
+// Handle Form Submission (Add / Edit)
 // ============================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    // Secure check: Only allow edit if password was verified
+    if ($_POST['action'] === 'edit' && !$edit_mode) {
+        die("Unauthorized action. Please verify your password first.");
+    }
+
     $title = trim($_POST['title'] ?? '');
     $description = trim($_POST['description'] ?? '');
     $price = (float)($_POST['price'] ?? 0);
@@ -219,9 +255,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $auction_start_parsed = parseDateTimeFlexible($auction_start_time);
     $auction_end_parsed = parseDateTimeFlexible($auction_end_time);
 
-    // ============================================================
-    // 📄 ADMIN DOCUMENT UPLOAD (Cloud) + REMOVE
-    // ============================================================
+    // 📄 ADMIN DOCUMENT UPLOAD
     $admin_document_path = $edit_mode ? ($prop['admin_document'] ?? null) : null;
     $upload_error = '';
 
@@ -239,7 +273,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
-    // Explicit remove admin document (only when user checks the checkbox)
     if (isset($_POST['remove_admin_document']) && $_POST['remove_admin_document'] == '1') {
         if ($edit_mode && !empty($prop['admin_document'])) {
             deleteCloudFileByUrl($prop['admin_document']);
@@ -247,9 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $admin_document_path = null;
     }
 
-    // ============================================================
-    // 🖼️ MAIN IMAGE UPLOAD (Cloud) + REMOVE
-    // ============================================================
+    // 🖼️ MAIN IMAGE UPLOAD
     $image_url_path = $edit_mode ? ($prop['image_url'] ?? null) : null;
     if (isset($_FILES['image']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
         $img_ext = strtolower(pathinfo(basename($_FILES['image']['name']), PATHINFO_EXTENSION));
@@ -263,7 +294,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
-    // Explicit remove image
     if (isset($_POST['remove_image']) && $_POST['remove_image'] == '1') {
         if ($edit_mode && !empty($prop['image_url'])) {
             deleteCloudFileByUrl($prop['image_url']);
@@ -323,9 +353,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 }
 
-// ============================================================
 // Save Gallery Images (Cloud)
-// ============================================================
 function saveGalleryImages($pdo, $property_id, $main_image = null) {
     if (empty($_FILES['images']['name'][0])) return;
     $maxOrder = 0;
@@ -785,12 +813,47 @@ include 'header.php';
     <?php endif; ?>
 
     <!-- ============================================================ -->
+    <!-- 🔥 SECURITY CHECK (PASSWORD PROMPT)                          -->
+    <!-- ============================================================ -->
+    <?php if ($requires_edit_password): ?>
+        <div class="card shadow-lg border-0 rounded-4 mb-4">
+            <div class="card-header bg-danger text-white p-3 rounded-top-4">
+                <h5 class="mb-0"><i class="fas fa-lock me-2"></i> Security Check Required</h5>
+            </div>
+            <div class="card-body p-5 text-center">
+                <i class="fas fa-user-shield fa-4x text-danger mb-3"></i>
+                <h4 class="fw-bold mb-3">Edit Protection is Enabled</h4>
+                <p class="text-muted mb-4">Please enter your admin login password to edit this property.</p>
+                
+                <?php if ($password_error): ?>
+                    <div class="alert alert-danger d-inline-block px-4"><?= $password_error ?></div>
+                <?php endif; ?>
+
+                <form method="POST" class="mx-auto" style="max-width: 400px;">
+                    <input type="hidden" name="action" value="verify_edit_password">
+                    <input type="hidden" name="edit_id" value="<?= $edit_id_to_pass ?>">
+                    <div class="mb-3">
+                        <input type="password" name="admin_password" class="form-control form-control-lg text-center" placeholder="Enter Admin Password" required autofocus>
+                    </div>
+                    <button type="submit" class="btn btn-danger btn-lg w-100 rounded-pill mb-2">
+                        <i class="fas fa-unlock me-2"></i> Unlock Edit Mode
+                    </button>
+                    <a href="properties.php" class="btn btn-light border w-100 rounded-pill py-2">Cancel</a>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <!-- ============================================================ -->
     <!-- ADD / EDIT FORM                                              -->
     <!-- ============================================================ -->
-    <?php if (isset($_GET['add']) || $edit_mode): ?>
+    <?php if ((isset($_GET['add']) || $edit_mode) && !$requires_edit_password): ?>
     <div class="card shadow-lg rounded-4 mb-4 border-0">
-        <div class="card-header bg-primary text-white p-3 rounded-top-4">
+        <div class="card-header bg-primary text-white p-3 rounded-top-4 d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="fas fa-<?= $edit_mode ? 'edit' : 'plus' ?> me-2"></i> <?= $edit_mode ? 'Edit Property' : 'Add New Property' ?></h5>
+            <?php if ($edit_mode): ?>
+                <a href="properties.php" class="btn btn-sm btn-light text-danger fw-bold rounded-pill"><i class="fas fa-lock me-1"></i> Lock Edit Mode</a>
+            <?php endif; ?>
         </div>
         <div class="card-body p-4">
             <form method="POST" enctype="multipart/form-data">
@@ -810,28 +873,19 @@ include 'header.php';
                         <input type="text" name="location" class="form-control" required value="<?= $edit_mode ? htmlspecialchars($prop['location'] ?? '') : '' ?>">
                     </div>
                     
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold">Reserve Price (₹) *</label>
                         <input type="number" name="price" class="form-control" required step="0.01" value="<?= $edit_mode ? ($prop['price'] ?? '') : '' ?>">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold">Price per Sq Ft</label>
                         <input type="number" name="reserve_price_per_sqft" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['reserve_price_per_sqft'] ?? '') : '' ?>">
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold">Area (Sq Ft)</label>
                         <input type="number" name="sqft" class="form-control" value="<?= $edit_mode ? ($prop['sqft'] ?? '') : '' ?>">
                     </div>
-                    
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Borrower Name</label>
-                        <input type="text" name="borrower_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['borrower_name'] ?? '') : '' ?>">
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Bank Name</label>
-                        <input type="text" name="bank_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['bank_name'] ?? '') : '' ?>">
-                    </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-bold">Property Type</label>
                         <?php $currentType = $edit_mode ? ($prop['type'] ?? '') : ''; ?>
                         <select name="type" class="form-control">
@@ -843,7 +897,15 @@ include 'header.php';
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Borrower Name</label>
+                        <input type="text" name="borrower_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['borrower_name'] ?? '') : '' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Bank Name</label>
+                        <input type="text" name="bank_name" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['bank_name'] ?? '') : '' ?>">
+                    </div>
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Possession</label>
                         <?php $currentPoss = $edit_mode ? ($prop['possession_type'] ?? '') : ''; ?>
@@ -852,6 +914,7 @@ include 'header.php';
                             <option value="Symbolic" <?= $currentPoss == 'Symbolic' ? 'selected' : '' ?>>Symbolic</option>
                         </select>
                     </div>
+
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Locality</label>
                         <input type="text" name="locality" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['locality'] ?? '') : '' ?>">
@@ -864,6 +927,8 @@ include 'header.php';
                         <label class="form-label fw-bold">State</label>
                         <input type="text" name="state" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['state'] ?? '') : '' ?>">
                     </div>
+
+                    <!-- Financial & Auction Info -->
                     <div class="col-md-4">
                         <label class="form-label fw-bold">EMD Amount (₹)</label>
                         <input type="number" name="emd_amount" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['emd_amount'] ?? '') : '' ?>">
@@ -872,12 +937,12 @@ include 'header.php';
                         <label class="form-label fw-bold">BID Increment (₹)</label>
                         <input type="number" name="bid_increment" class="form-control" step="0.01" value="<?= $edit_mode ? ($prop['bid_increment'] ?? '') : '' ?>">
                     </div>
-                    
                     <div class="col-md-4">
                         <label class="form-label fw-bold">EMD Deadline</label>
                         <input type="text" name="emd_deadline" class="form-control"
                                value="<?= ($edit_mode && !empty($prop['emd_deadline'])) ? date('d/m/Y h:i A', strtotime($prop['emd_deadline'])) : '' ?>">
                     </div>
+
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Auction Start</label>
                         <input type="text" name="auction_start_time" class="form-control"
@@ -888,20 +953,16 @@ include 'header.php';
                         <input type="text" name="auction_end_time" class="form-control"
                                value="<?= ($edit_mode && !empty($prop['auction_end_time'])) ? date('d/m/Y h:i A', strtotime($prop['auction_end_time'])) : '' ?>">
                     </div>
-                    
-                    <div class="col-md-4">
-                        <label class="form-label fw-bold">Inspection Date</label>
-                        <input type="text" name="inspection_date" class="form-control"
-                               value="<?= ($edit_mode && !empty($prop['inspection_date'])) ? date('d/m/Y', strtotime($prop['inspection_date'])) : '' ?>">
-                    </div>
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Auction Date (DD/MM/YYYY) *</label>
                         <input type="text" name="auction_date" class="form-control" required
                                value="<?= ($edit_mode && !empty($prop['auction_date'])) ? date('d/m/Y', strtotime($prop['auction_date'])) : '' ?>">
                     </div>
+
                     <div class="col-md-4">
-                        <label class="form-label fw-bold">Contact Number</label>
-                        <input type="text" name="contact_number" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['contact_number'] ?? '') : '' ?>">
+                        <label class="form-label fw-bold">Inspection Date</label>
+                        <input type="text" name="inspection_date" class="form-control"
+                               value="<?= ($edit_mode && !empty($prop['inspection_date'])) ? date('d/m/Y', strtotime($prop['inspection_date'])) : '' ?>">
                     </div>
                     
                     <!-- 🔥 NEW FIELDS FROM EXCEL -->
@@ -913,6 +974,7 @@ include 'header.php';
                         <label class="form-label fw-bold">Notice Date</label>
                         <input type="text" name="notice_date" class="form-control" placeholder="DD/MM/YYYY" value="<?= ($edit_mode && !empty($prop['notice_date'])) ? date('d/m/Y', strtotime($prop['notice_date'])) : '' ?>">
                     </div>
+
                     <div class="col-md-4">
                         <label class="form-label fw-bold">Baanknet Property ID</label>
                         <input type="text" name="baanknet_id" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['baanknet_id'] ?? '') : '' ?>">
@@ -925,8 +987,14 @@ include 'header.php';
                         <label class="form-label fw-bold">Bank Official Notice Link</label>
                         <input type="url" name="notice_link" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['notice_link'] ?? '') : '' ?>">
                     </div>
+
+                    <!-- Contact & Status -->
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">Contact Number</label>
+                        <input type="text" name="contact_number" class="form-control" value="<?= $edit_mode ? htmlspecialchars($prop['contact_number'] ?? '') : '' ?>">
+                    </div>
                     
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label fw-bold">Status</label>
                         <?php $currentStatus = $edit_mode ? ($prop['status'] ?? 'available') : 'available'; ?>
                         <select name="status" class="form-control">
@@ -936,41 +1004,26 @@ include 'header.php';
                         </select>
                     </div>
 
-                    <!-- ============================================================ -->
-                    <!-- MAIN / COVER IMAGE                                           -->
-                    <!-- ============================================================ -->
+                    <!-- MAIN / COVER IMAGE -->
                     <div class="col-md-6">
-                        <label class="form-label fw-bold text-primary">
-                            <i class="fas fa-image me-1"></i> Main / Cover Image
-                        </label>
-
+                        <label class="form-label fw-bold text-primary"><i class="fas fa-image me-1"></i> Main / Cover Image</label>
                         <div class="custom-upload-box" onclick="document.getElementById('mainImageInput').click();">
                             <div class="upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
                             <div class="upload-text">Click to select image</div>
                             <div class="upload-hint">JPG, PNG, WEBP, GIF • Max 5MB • Saved to Cloud</div>
-                            <input type="file" name="image" id="mainImageInput" accept="image/*"
-                                   onchange="handleMainImageSelect(this)">
+                            <input type="file" name="image" id="mainImageInput" accept="image/*" onchange="handleMainImageSelect(this)">
                         </div>
-
                         <div class="preview-grid" id="mainImagePreview"></div>
 
                         <?php if ($edit_mode && !empty($prop['image_url'])): ?>
                             <div class="mt-3 p-3 rounded-3" style="background:#f0fdf4; border:1px solid #86efac;">
-                                <span class="preview-label">
-                                    <i class="fas fa-server me-1"></i> Current on Server
-                                </span>
+                                <span class="preview-label"><i class="fas fa-server me-1"></i> Current on Server</span>
                                 <div class="d-flex align-items-center gap-3">
-                                    <img src="<?= htmlspecialchars($prop['image_url']) ?>"
-                                         alt="Current"
-                                         style="width:70px; height:70px; object-fit:cover; border-radius:10px; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                                    <img src="<?= htmlspecialchars($prop['image_url']) ?>" alt="Current" style="width:70px; height:70px; object-fit:cover; border-radius:10px; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
                                     <div>
                                         <div class="form-check">
-                                            <input type="checkbox" name="remove_image" value="1"
-                                                   class="form-check-input" id="remove_image"
-                                                   onchange="toggleServerMainRemoval(this)">
-                                            <label class="form-check-label small text-danger fw-bold" for="remove_image">
-                                                <i class="fas fa-trash me-1"></i> Remove This Cover
-                                            </label>
+                                            <input type="checkbox" name="remove_image" value="1" class="form-check-input" id="remove_image" onchange="toggleServerMainRemoval(this)">
+                                            <label class="form-check-label small text-danger fw-bold" for="remove_image"><i class="fas fa-trash me-1"></i> Remove This Cover</label>
                                         </div>
                                     </div>
                                 </div>
@@ -978,41 +1031,25 @@ include 'header.php';
                         <?php endif; ?>
                     </div>
 
-                    <!-- ============================================================ -->
-                    <!-- GALLERY IMAGES                                               -->
-                    <!-- ============================================================ -->
+                    <!-- GALLERY IMAGES -->
                     <div class="col-md-6">
-                        <label class="form-label fw-bold text-success">
-                            <i class="fas fa-images me-1"></i> Gallery Images (Multiple)
-                        </label>
-
+                        <label class="form-label fw-bold text-success"><i class="fas fa-images me-1"></i> Gallery Images (Multiple)</label>
                         <div class="custom-upload-box" onclick="document.getElementById('galleryInput').click();">
                             <div class="upload-icon"><i class="fas fa-images"></i></div>
                             <div class="upload-text">Click to select multiple images</div>
                             <div class="upload-hint">एक साथ कई images select करें • Cloud</div>
-                            <input type="file" name="images[]" id="galleryInput" accept="image/*" multiple
-                                   onchange="handleGallerySelect(this)">
+                            <input type="file" name="images[]" id="galleryInput" accept="image/*" multiple onchange="handleGallerySelect(this)">
                         </div>
-
                         <div class="preview-grid" id="galleryPreview"></div>
 
                         <?php if ($edit_mode && !empty($existing_images)): ?>
                             <div class="mt-3 p-3 rounded-3" style="background:#eff6ff; border:1px solid #93c5fd;">
-                                <span class="preview-label">
-                                    <i class="fas fa-server me-1"></i> Current Gallery on Server (<?= count($existing_images) ?>)
-                                </span>
+                                <span class="preview-label"><i class="fas fa-server me-1"></i> Current Gallery on Server (<?= count($existing_images) ?>)</span>
                                 <div class="d-flex flex-wrap gap-2">
                                     <?php foreach ($existing_images as $img): ?>
                                         <div style="position:relative;">
-                                            <img src="<?= htmlspecialchars($img['image_url']) ?>"
-                                                 alt="Gallery"
-                                                 style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
-                                            <a href="delete_property_image.php?id=<?= $img['id'] ?>&prop=<?= $prop['id'] ?>"
-                                               onclick="return confirm('Delete this image from cloud?')"
-                                               style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; font-size:11px; text-align:center; line-height:22px; text-decoration:none; font-weight:bold; box-shadow:0 2px 6px rgba(220,38,38,0.4);"
-                                               title="Delete from server">
-                                                ×
-                                            </a>
+                                            <img src="<?= htmlspecialchars($img['image_url']) ?>" alt="Gallery" style="width:65px; height:65px; object-fit:cover; border-radius:8px; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
+                                            <a href="delete_property_image.php?id=<?= $img['id'] ?>&prop=<?= $prop['id'] ?>" onclick="return confirm('Delete this image from cloud?')" style="position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%; background:#dc2626; color:#fff; font-size:11px; text-align:center; line-height:22px; text-decoration:none; font-weight:bold; box-shadow:0 2px 6px rgba(220,38,38,0.4);" title="Delete from server">×</a>
                                         </div>
                                     <?php endforeach; ?>
                                 </div>
@@ -1020,23 +1057,15 @@ include 'header.php';
                         <?php endif; ?>
                     </div>
 
-                    <!-- ============================================================ -->
-                    <!-- 🔥 ADMIN DOCUMENT                                            -->
-                    <!-- ============================================================ -->
+                    <!-- ADMIN DOCUMENT -->
                     <div class="col-12">
-                        <label class="form-label fw-bold text-danger">
-                            <i class="fas fa-file-pdf me-1"></i> Admin Document (PDF/JPG/PNG - Only for Admins)
-                        </label>
-
+                        <label class="form-label fw-bold text-danger"><i class="fas fa-file-pdf me-1"></i> Admin Document (PDF/JPG/PNG - Only for Admins)</label>
                         <div class="custom-upload-box danger" onclick="document.getElementById('adminDocInput').click();">
                             <div class="upload-icon"><i class="fas fa-file-upload"></i></div>
                             <div class="upload-text">Click to select document</div>
                             <div class="upload-hint">PDF, JPG, JPEG, PNG • Max 10MB • Saved to Cloud</div>
-                            <input type="file" name="admin_document" id="adminDocInput" 
-                                   accept=".pdf,.jpg,.jpeg,.png"
-                                   onchange="handleAdminDocSelect(this)">
+                            <input type="file" name="admin_document" id="adminDocInput" accept=".pdf,.jpg,.jpeg,.png" onchange="handleAdminDocSelect(this)">
                         </div>
-
                         <div id="adminDocPreview"></div>
 
                         <?php if ($edit_mode && !empty($prop['admin_document'])): 
@@ -1046,35 +1075,19 @@ include 'header.php';
                             $doc_name = basename(parse_url($prop['admin_document'], PHP_URL_PATH));
                         ?>
                             <div class="doc-preview-card" id="serverDocCard">
-                                <div class="doc-icon">
-                                    <i class="fas <?= $doc_icon ?>"></i>
-                                </div>
+                                <div class="doc-icon"><i class="fas <?= $doc_icon ?>"></i></div>
                                 <div class="doc-info">
-                                    <div class="doc-name">
-                                        <?= htmlspecialchars($doc_name) ?>
-                                    </div>
+                                    <div class="doc-name"><?= htmlspecialchars($doc_name) ?></div>
                                     <div class="doc-meta">
                                         <i class="fas fa-cloud me-1"></i> On Cloud
-                                        <?php if ($doc_exists): ?>
-                                            • <a href="<?= htmlspecialchars($prop['admin_document']) ?>" target="_blank" style="color:#2563eb; font-weight:600;">View</a>
-                                        <?php else: ?>
-                                            • <span style="color:#dc2626;">File Missing</span>
-                                        <?php endif; ?>
+                                        <?php if ($doc_exists): ?> • <a href="<?= htmlspecialchars($prop['admin_document']) ?>" target="_blank" style="color:#2563eb; font-weight:600;">View</a>
+                                        <?php else: ?> • <span style="color:#dc2626;">File Missing</span><?php endif; ?>
                                     </div>
                                 </div>
-                                <input type="checkbox" name="remove_admin_document" value="1"
-                                       id="remove_admin_document" style="display:none;">
-                                <button type="button" class="doc-remove" 
-                                        onclick="toggleAdminDocRemove()" 
-                                        id="adminDocRemoveBtn"
-                                        title="Remove this document">
-                                    <i class="fas fa-trash"></i>
-                                </button>
+                                <input type="checkbox" name="remove_admin_document" value="1" id="remove_admin_document" style="display:none;">
+                                <button type="button" class="doc-remove" onclick="toggleAdminDocRemove()" id="adminDocRemoveBtn" title="Remove this document"><i class="fas fa-trash"></i></button>
                             </div>
-                            <small class="text-muted d-block mt-2" style="font-size:0.7rem;">
-                                <i class="fas fa-info-circle me-1"></i>
-                                Trash icon दबाने पर submit के बाद document cloud से हट जाएगा
-                            </small>
+                            <small class="text-muted d-block mt-2" style="font-size:0.7rem;"><i class="fas fa-info-circle me-1"></i> Trash icon दबाने पर submit के बाद document cloud से हट जाएगा</small>
                         <?php endif; ?>
                     </div>
 
@@ -1164,10 +1177,7 @@ include 'header.php';
                             <td class="col-id"><?= htmlspecialchars($row['id'] ?? '') ?></td>
                             <td class="col-img">
                                 <?php if ($has_main_img): ?>
-                                    <img src="<?= htmlspecialchars($row['image_url']) ?>"
-                                         alt="img"
-                                         loading="lazy"
-                                         onclick="window.open(this.src, '_blank')">
+                                    <img src="<?= htmlspecialchars($row['image_url']) ?>" alt="img" loading="lazy" onclick="window.open(this.src, '_blank')">
                                 <?php else: ?>
                                     <div class="no-img">NO</div>
                                 <?php endif; ?>
