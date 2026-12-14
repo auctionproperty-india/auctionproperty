@@ -34,9 +34,14 @@ $settings_keys = [
     'tpl_package_buy_subject', 'tpl_package_buy_body',
     'tpl_package_expired_subject', 'tpl_package_expired_body',
 
-    // 🔥 Property Visibility Settings (NEW)
-    'prop_vis_contact', 'prop_vis_borrower', 'prop_vis_bank', 
-    'prop_vis_locality', 'prop_vis_baanknet_id', 'prop_vis_notice_link'
+    // 🔥 ALL PROPERTY VISIBILITY SETTINGS
+    'prop_vis_location', 'prop_vis_city', 'prop_vis_state', 'prop_vis_locality', 
+    'prop_vis_borrower', 'prop_vis_bank', 'prop_vis_type', 'prop_vis_possession', 'prop_vis_price',
+    'prop_vis_sqft', 'prop_vis_price_per_sqft', 'prop_vis_emd_amount', 'prop_vis_bid_increment', 
+    'prop_vis_emd_deadline', 'prop_vis_auction_start', 'prop_vis_auction_end', 
+    'prop_vis_auction_date', 'prop_vis_inspection_date', 'prop_vis_inspection_time', 
+    'prop_vis_notice_date', 'prop_vis_contact', 'prop_vis_baanknet_id', 
+    'prop_vis_notice_link', 'prop_vis_source', 'prop_vis_description'
 ];
 
 // 🔒 Ensure all keys exist
@@ -175,9 +180,17 @@ if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             $message = "<div class='alert alert-success'>✅ Email Settings & Templates updated!</div>";
         }
 
-        // 🔥 7. SAVE PROPERTY VISIBILITY SETTINGS (NEW)
+        // 🔥 7. SAVE PROPERTY VISIBILITY SETTINGS (EXPANDED)
         elseif ($action == 'save_visibility') {
-            $vis_keys = ['prop_vis_contact', 'prop_vis_borrower', 'prop_vis_bank', 'prop_vis_locality', 'prop_vis_baanknet_id', 'prop_vis_notice_link'];
+            $vis_keys = [
+                'prop_vis_location', 'prop_vis_city', 'prop_vis_state', 'prop_vis_locality', 
+                'prop_vis_borrower', 'prop_vis_bank', 'prop_vis_type', 'prop_vis_possession', 'prop_vis_price',
+                'prop_vis_sqft', 'prop_vis_price_per_sqft', 'prop_vis_emd_amount', 'prop_vis_bid_increment', 
+                'prop_vis_emd_deadline', 'prop_vis_auction_start', 'prop_vis_auction_end', 
+                'prop_vis_auction_date', 'prop_vis_inspection_date', 'prop_vis_inspection_time', 
+                'prop_vis_notice_date', 'prop_vis_contact', 'prop_vis_baanknet_id', 
+                'prop_vis_notice_link', 'prop_vis_source', 'prop_vis_description'
+            ];
             foreach ($vis_keys as $key) {
                 $saveSetting($key, isset($_POST[$key]) ? '1' : '0');
             }
@@ -567,41 +580,130 @@ if (!empty($qr)) {
                         </div>
                         <div class="setting-card-body">
                             <div id="visibility-view" class="view-mode">
-                                <div class="alert alert-info py-2 mb-0" style="font-size:0.85rem;">यहाँ से आप तय कर सकते हैं कि यूजर को प्रॉपर्टी की कौन-सी डिटेल्स दिखेंगी और कौन-सी छुपेंगी। जिस चीज़ के आगे टिक करेंगे वह दिखेगी, और जिसे अन-चेक करेंगे वह यूजर से छुप जाएगी। (यह सेटिंग सभी प्रॉपर्टीज़ पर लागू होगी)</div>
+                                <div class="alert alert-info py-2 mb-0" style="font-size:0.85rem;">
+                                    <b>Rule:</b> जिस चीज़ के आगे स्विच <b>ON (Green)</b> होगा वह यूजर को <b>दिखेगी</b>, और जिसके आगे <b>OFF (Grey)</b> होगा वह यूजर से <b>छुप जाएगी</b>। (यह सेटिंग सभी प्रॉपर्टीज़ पर लागू होगी)
+                                </div>
                             </div>
                             <div id="visibility-edit" class="edit-mode">
                                 <form method="POST">
                                     <input type="hidden" name="action" value="save_visibility">
                                     <div class="row g-3">
-                                        <div class="col-md-6">
-                                            <div class="form-check form-switch mt-2">
-                                                <input class="form-check-input" type="checkbox" name="prop_vis_contact" value="1" <?= ($settings['prop_vis_contact'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Contact Number</label>
+                                        <!-- Column 1 -->
+                                        <div class="col-md-4">
+                                            <h6 class="fw-bold text-primary mt-2 mb-3">Basic Details</h6>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_location" value="1" <?= ($settings['prop_vis_location'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Address / Location</label>
                                             </div>
-                                            <div class="form-check form-switch mt-2">
-                                                <input class="form-check-input" type="checkbox" name="prop_vis_borrower" value="1" <?= ($settings['prop_vis_borrower'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Borrower Name</label>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_city" value="1" <?= ($settings['prop_vis_city'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">City</label>
                                             </div>
-                                            <div class="form-check form-switch mt-2">
-                                                <input class="form-check-input" type="checkbox" name="prop_vis_bank" value="1" <?= ($settings['prop_vis_bank'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Bank Name</label>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_state" value="1" <?= ($settings['prop_vis_state'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">State</label>
                                             </div>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <div class="form-check form-switch mt-2">
+                                            <div class="form-check form-switch mb-2">
                                                 <input class="form-check-input" type="checkbox" name="prop_vis_locality" value="1" <?= ($settings['prop_vis_locality'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Locality</label>
+                                                <label class="form-check-label fw-bold text-dark">Locality</label>
                                             </div>
-                                            <div class="form-check form-switch mt-2">
-                                                <input class="form-check-input" type="checkbox" name="prop_vis_baanknet_id" value="1" <?= ($settings['prop_vis_baanknet_id'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Baanknet Property ID</label>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_type" value="1" <?= ($settings['prop_vis_type'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Property Type</label>
                                             </div>
-                                            <div class="form-check form-switch mt-2">
-                                                <input class="form-check-input" type="checkbox" name="prop_vis_notice_link" value="1" <?= ($settings['prop_vis_notice_link'] ?? '1') == '1' ? 'checked' : '' ?>>
-                                                <label class="form-check-label fw-bold">Bank Official Notice Link</label>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_possession" value="1" <?= ($settings['prop_vis_possession'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Possession</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_description" value="1" <?= ($settings['prop_vis_description'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Description</label>
                                             </div>
                                         </div>
-                                        <div class="col-md-4 mt-3">
+
+                                        <!-- Column 2 -->
+                                        <div class="col-md-4">
+                                            <h6 class="fw-bold text-primary mt-2 mb-3">Financial Details</h6>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_price" value="1" <?= ($settings['prop_vis_price'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Reserve Price</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_price_per_sqft" value="1" <?= ($settings['prop_vis_price_per_sqft'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Price per Sq Ft</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_sqft" value="1" <?= ($settings['prop_vis_sqft'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Area (Sq Ft)</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_emd_amount" value="1" <?= ($settings['prop_vis_emd_amount'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">EMD Amount</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_bid_increment" value="1" <?= ($settings['prop_vis_bid_increment'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">BID Increment</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_bank" value="1" <?= ($settings['prop_vis_bank'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Bank Name</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_borrower" value="1" <?= ($settings['prop_vis_borrower'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Borrower Name</label>
+                                            </div>
+                                        </div>
+
+                                        <!-- Column 3 -->
+                                        <div class="col-md-4">
+                                            <h6 class="fw-bold text-primary mt-2 mb-3">Auction & Dates</h6>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_emd_deadline" value="1" <?= ($settings['prop_vis_emd_deadline'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">EMD Deadline</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_auction_start" value="1" <?= ($settings['prop_vis_auction_start'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Auction Start</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_auction_end" value="1" <?= ($settings['prop_vis_auction_end'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Auction End</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_auction_date" value="1" <?= ($settings['prop_vis_auction_date'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Auction Date</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_inspection_date" value="1" <?= ($settings['prop_vis_inspection_date'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Inspection Date</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_inspection_time" value="1" <?= ($settings['prop_vis_inspection_time'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Inspection Time</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_notice_date" value="1" <?= ($settings['prop_vis_notice_date'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Notice Date</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_contact" value="1" <?= ($settings['prop_vis_contact'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Contact Number</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_baanknet_id" value="1" <?= ($settings['prop_vis_baanknet_id'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Baanknet ID</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_notice_link" value="1" <?= ($settings['prop_vis_notice_link'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Notice Link</label>
+                                            </div>
+                                            <div class="form-check form-switch mb-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_source" value="1" <?= ($settings['prop_vis_source'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold text-dark">Source</label>
+                                            </div>
+                                        </div>
+
+                                        <div class="col-md-4 mt-4">
                                             <label class="fw-bold small text-danger">Verify Password *</label>
                                             <input type="password" name="admin_password" class="form-control" placeholder="Enter admin password" required>
                                         </div>
