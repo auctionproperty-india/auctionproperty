@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // 📤 Bulk Upload Properties – 2 Tabs (Convert + Upload)
-// Pure PHP XLSX Reader + Auto Start/End Date + Smart Column Mapping
+// Pure PHP XLSX Reader + Auto Start/End Date + Robust Column Mapping
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -36,7 +36,7 @@ function cleanUTF8($str) {
 
 function extractNumber($str) {
     if (empty($str)) return 0;
-    $str = str_replace([',', '₹', ' '], '', $str);
+    $str = str_replace([',', '₹', ' ', 'Rs.', 'INR', '/-'], '', $str);
     if (preg_match('/-?\d+(\.\d+)?/', $str, $m)) return (float)$m[0];
     return 0;
 }
@@ -75,11 +75,16 @@ function parseDate($dateStr) {
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $dateStr, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($d > 12 && $mo <= 12) {
-            return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+            // day first
+        } elseif ($mo > 12 && $d <= 12) {
+            // month first -> swap
+            $tmp = $d; $d = $mo; $mo = $tmp;
         }
+        if (!checkdate($mo, $d, $y)) return null;
         return sprintf('%04d-%02d-%02d', $y, $mo, $d);
     }
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/', $dateStr, $m)) {
+        if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return null;
         return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
     }
     $ts = strtotime($dateStr);
@@ -92,7 +97,6 @@ function parseDateTimeRobust($str) {
     $str = trim($str);
     if (in_array(strtolower($str), ['#value!', 'na', 'n/a', 'null', '-', 'club', 'club case'])) return null;
 
-    // Try DD/MM/YYYY HH:MM or DD/MM/YYYY
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(?:\s+(.+))?$/', $str, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($y < 100) $y += 2000;
@@ -121,7 +125,6 @@ function parseDateTimeRobust($str) {
         return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
     }
 
-    // ISO format
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})(?:[\sT](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/', $str, $m)) {
         $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3];
         $h = isset($m[4]) ? (int)$m[4] : 0;
@@ -288,7 +291,7 @@ function readCsvRows($filepath) {
 }
 
 // ============================================================
-// 🔥 CONVERT MASTER → BULK CSV (Smart Mapping & Title Generation)
+// 🔥 CONVERT MASTER → BULK CSV (Robust Mapping & Title Generation)
 // ============================================================
 function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     if (empty($rows)) return [null, 0, 0, []];
@@ -297,7 +300,7 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     foreach ($rows as $i => $row) {
         if ($i > 10) break;
         $j = strtolower(implode(' ', $row));
-        if (strpos($j, 'borrower') !== false && strpos($j, 'auction') !== false) {
+        if (strpos($j, 'borrower') !== false && (strpos($j, 'auction') !== false || strpos($j, 'price') !== false)) {
             $headerIdx = $i; break;
         }
     }
@@ -305,26 +308,36 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     $headerRow = $rows[$headerIdx] ?? [];
     $colMap = [];
     
-    // 🔥 Dynamic Column Mapping for New Excel Format
     foreach ($headerRow as $idx => $col) {
         $c = strtolower(trim($col));
-        if (strpos($c, 'bank full name') !== false || $c === 'bank name' || $c === 'bank') $colMap['bank'] = $idx;
-        elseif (strpos($c, 'borrower') !== false) $colMap['borrower'] = $idx;
-        elseif (strpos($c, 'reserved price') !== false || strpos($c, 'reserve price') !== false) $colMap['price'] = $idx;
-        elseif (strpos($c, 'auction date') !== false) $colMap['auction_date'] = $idx;
-        elseif (strpos($c, 'property address') !== false || strpos($c, 'full address') !== false || $c === 'address') $colMap['address'] = $idx;
-        elseif ($c === 'city') $colMap['city'] = $idx;
-        elseif (strpos($c, 'city area locality') !== false || strpos($c, 'locality') !== false) $colMap['locality'] = $idx;
-        elseif ($c === 'state') $colMap['state'] = $idx;
-        elseif (strpos($c, 'possession') !== false) $colMap['possession'] = $idx;
-        elseif (strpos($c, 'property type') !== false || $c === 'type') $colMap['type'] = $idx;
-        elseif (strpos($c, 'area') !== false && strpos($c, 'increment') === false) $colMap['area'] = $idx;
-        elseif (strpos($c, 'emd last date') !== false || strpos($c, 'emd deadline') !== false) $colMap['emd_deadline'] = $idx;
-        elseif (strpos($c, 'auction time') !== false) $colMap['auction_time'] = $idx;
-        elseif (strpos($c, 'inspection date') !== false) $colMap['inspection_date'] = $idx;
-        elseif (strpos($c, 'emd') !== false && strpos($c, 'last') === false) $colMap['emd_amount'] = $idx;
-        elseif (strpos($c, 'bid increment') !== false) $colMap['bid_increment'] = $idx;
-        elseif (strpos($c, 'contact') !== false || strpos($c, 'phone') !== false) $colMap['contact'] = $idx;
+        $c_norm = str_replace(['_', '-', '(', ')', '₹'], ' ', $c);
+        $c_norm = preg_replace('/\s+/', ' ', trim($c_norm));
+        
+        if (strpos($c_norm, 'bank') !== false && !isset($colMap['bank'])) $colMap['bank'] = $idx;
+        if (strpos($c_norm, 'borrower') !== false && !isset($colMap['borrower'])) $colMap['borrower'] = $idx;
+        if ((strpos($c_norm, 'reserve price') !== false || strpos($c_norm, 'reserved price') !== false || $c_norm === 'price' || $c_norm === 'reserve') && !isset($colMap['price'])) $colMap['price'] = $idx;
+        if ((strpos($c_norm, 'auction date') !== false || $c_norm === 'auction date') && !isset($colMap['auction_date'])) $colMap['auction_date'] = $idx;
+        if ((strpos($c_norm, 'property address') !== false || strpos($c_norm, 'full address') !== false || $c_norm === 'address' || $c_norm === 'location') && !isset($colMap['address'])) $colMap['address'] = $idx;
+        if ($c_norm === 'city' && !isset($colMap['city'])) $colMap['city'] = $idx;
+        if ((strpos($c_norm, 'city area locality') !== false || strpos($c_norm, 'locality') !== false) && !isset($colMap['locality'])) $colMap['locality'] = $idx;
+        if ($c_norm === 'state' && !isset($colMap['state'])) $colMap['state'] = $idx;
+        if (strpos($c_norm, 'possession') !== false && !isset($colMap['possession'])) $colMap['possession'] = $idx;
+        if ((strpos($c_norm, 'property type') !== false || $c_norm === 'type') && !isset($colMap['type'])) $colMap['type'] = $idx;
+        if (strpos($c_norm, 'area') !== false && strpos($c_norm, 'increment') === false && !isset($colMap['area'])) $colMap['area'] = $idx;
+        if ((strpos($c_norm, 'emd last date') !== false || strpos($c_norm, 'emd deadline') !== false) && !isset($colMap['emd_deadline'])) $colMap['emd_deadline'] = $idx;
+        if (strpos($c_norm, 'auction time') !== false && !isset($colMap['auction_time'])) $colMap['auction_time'] = $idx;
+        if (strpos($c_norm, 'inspection date') !== false && !isset($colMap['inspection_date'])) $colMap['inspection_date'] = $idx;
+        if (strpos($c_norm, 'inspection time') !== false && !isset($colMap['inspection_time'])) $colMap['inspection_time'] = $idx;
+        if (strpos($c_norm, 'notice date') !== false && !isset($colMap['notice_date'])) $colMap['notice_date'] = $idx;
+        if (strpos($c_norm, 'baanknet') !== false && !isset($colMap['baanknet_id'])) $colMap['baanknet_id'] = $idx;
+        if (strpos($c_norm, 'notice link') !== false && !isset($colMap['notice_link'])) $colMap['notice_link'] = $idx;
+        if ($c_norm === 'source' && !isset($colMap['source'])) $colMap['source'] = $idx;
+        if (strpos($c_norm, 'emd') !== false && strpos($c_norm, 'last') === false && strpos($c_norm, 'deadline') === false && !isset($colMap['emd_amount'])) $colMap['emd_amount'] = $idx;
+        if (strpos($c_norm, 'bid increment') !== false && !isset($colMap['bid_increment'])) $colMap['bid_increment'] = $idx;
+        if ((strpos($c_norm, 'contact') !== false || strpos($c_norm, 'phone') !== false || strpos($c_norm, 'mobile') !== false) && !isset($colMap['contact'])) $colMap['contact'] = $idx;
+        if ($c_norm === 'title' && !isset($colMap['title'])) $colMap['title'] = $idx;
+        if ($c_norm === 'description' && !isset($colMap['description'])) $colMap['description'] = $idx;
+        if ($c_norm === 'location' && !isset($colMap['location'])) $colMap['location'] = $idx;
     }
 
     $out = "\xEF\xBB\xBF";
@@ -333,7 +346,7 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         'borrower_name', 'price', 'reserve_price_per_sqft', 'sqft', 'possession_type',
         'emd_amount', 'bid_increment', 'emd_deadline', 'auction_start_time',
         'auction_end_time', 'auction_date', 'inspection_date', 'contact_number',
-        'status', 'description'
+        'status', 'description', 'inspection_time', 'notice_date', 'baanknet_id', 'notice_link', 'source'
     ]) . "\n";
 
     $validCount = 0; $skipCount = 0; $skipRows = [];
@@ -353,16 +366,22 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         $address = $get('address');
         $city = $get('city');
         $locality = $get('locality');
+        $location_col = $get('location');
         $state = $get('state');
         $possession = $get('possession');
         $type = $get('type');
         $areaRaw = $get('area');
         $bank = $get('bank') ?: $defaultBankName;
         $contact = $get('contact');
+        $existing_title = $get('title');
+
+        if (empty($city)) $city = $location_col;
+        if (empty($city)) $city = 'Unknown';
 
         $tL = strtolower($type);
         $pL = strtolower($priceRaw);
-        if ($tL === 'club case' || $tL === 'club' || $pL === 'club' || $pL === 'club case' || empty($priceRaw) || !is_numeric(str_replace([',', ' '], '', $priceRaw))) {
+        $priceClean = preg_replace('/[^0-9.]/', '', $priceRaw);
+        if ($tL === 'club case' || $tL === 'club' || $pL === 'club' || $pL === 'club case' || empty($priceRaw) || !is_numeric($priceClean)) {
             $skipCount++;
             $skipRows[] = "Row " . ($i + 1) . ": Skipped (Club/Invalid Price)";
             continue;
@@ -372,24 +391,26 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         if ($price <= 0) { $skipCount++; continue; }
 
         $auctionDate = parseDate($dateRaw);
-        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Date"; continue; }
+        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Date ($dateRaw)"; continue; }
 
         $normalizedType = normalizeType($type);
         $sqft = extractNumber($areaRaw);
         
-        // 🔥 Title Format: [Type] in [Locality] [City]
-        $titleLocation = trim($locality . ' ' . $city);
-        if (empty($locality) || strpos(strtolower($locality), strtolower($city)) !== false) {
-            $titleLocation = $city;
+        if (!empty($existing_title)) {
+            $title = $existing_title;
+        } else {
+            $titleLocation = trim($locality . ' ' . $city);
+            if (empty($locality) || strpos(strtolower($locality), strtolower($city)) !== false) {
+                $titleLocation = $city;
+            }
+            $title = $normalizedType . ' in ' . ($titleLocation ?: 'Unknown');
         }
-        $title = $normalizedType . ' in ' . ($titleLocation ?: 'Unknown');
 
         if (!in_array($possession, ['Physical', 'Symbolic'])) $possession = 'Physical';
         
         $emdAmt = extractNumber($get('emd_amount')) ?: round($price * 0.1, 2);
         $bidInc = extractNumber($get('bid_increment')) ?: 10000;
 
-        // EMD Deadline Parsing
         $emdDeadlineRaw = $get('emd_deadline');
         $emdDeadlineParsed = parseDateTimeRobust($emdDeadlineRaw);
         if ($emdDeadlineParsed) {
@@ -398,14 +419,12 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
             $emdDeadline = date('d/m/Y 05:00 PM', strtotime($auctionDate . ' -1 day'));
         }
 
-        // Inspection Date
         $inspectionRaw = $get('inspection_date');
         $inspectionParsed = parseDate($inspectionRaw);
         $inspectionDateFormatted = $inspectionParsed ? date('d/m/Y', strtotime($inspectionParsed)) : '';
 
         $auctionDateFormatted = date('d/m/Y', strtotime($auctionDate));
 
-        // 🔥 Auction Time Parsing (e.g., "2pm to 5pm")
         $startTime = '11:00 AM';
         $endTime = '02:00 PM';
         $auctionTimeRaw = strtolower($get('auction_time'));
@@ -429,10 +448,17 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
 
         $desc = "Bank: $bank, Borrower: $borrower";
 
+        $inspection_time_val = $get('inspection_time');
+        $notice_date_val = $get('notice_date');
+        $baanknet_id_val = $get('baanknet_id');
+        $notice_link_val = $get('notice_link');
+        $source_val = $get('source');
+
         $csvRow = [
             $title, $address, $city, $state, $locality, $normalizedType, $bank,
             $borrower, $price, '', $sqft, $possession, $emdAmt, $bidInc, $emdDeadline,
-            $auctionStartFormatted, $auctionEndFormatted, $auctionDateFormatted, $inspectionDateFormatted, $contact, 'available', $desc
+            $auctionStartFormatted, $auctionEndFormatted, $auctionDateFormatted, $inspectionDateFormatted, $contact, 'available', $desc,
+            $inspection_time_val, $notice_date_val, $baanknet_id_val, $notice_link_val, $source_val
         ];
 
         $escaped = [];
@@ -461,7 +487,7 @@ function processBulkCsv($filepath, $pdo) {
     $header = array_map('trim', $header);
     $headerLower = array_map('strtolower', $header);
 
-    $required = ['title', 'city', 'price', 'auction_date'];
+    $required = ['title', 'price', 'auction_date'];
     foreach ($required as $col) {
         if (!in_array($col, $headerLower)) { fclose($handle); throw new Exception("Missing required column: $col"); }
     }
@@ -478,8 +504,8 @@ function processBulkCsv($filepath, $pdo) {
         sqft, possession_type, borrower_name, emd_amount, bid_increment,
         emd_deadline, auction_start_time, auction_end_time, locality,
         reserve_price_per_sqft, contact_number, status, auction_date,
-        inspection_date, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
+        inspection_date, inspection_time, notice_date, baanknet_id, notice_link, source, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
 
     while (($row = fgetcsv($handle, 0, $delim)) !== false) {
         $rowNum++;
@@ -493,9 +519,11 @@ function processBulkCsv($filepath, $pdo) {
         $title = $getVal('title');
         $priceRaw = $getVal('price');
         $city = $getVal('city');
+        if (empty($city)) $city = $getVal('location');
         $auction_date_raw = $getVal('auction_date');
 
-        if (isInvalidValue($priceRaw)) {
+        $priceClean = preg_replace('/[^0-9.]/', '', $priceRaw);
+        if (isInvalidValue($priceRaw) || !is_numeric($priceClean)) {
             $skip++;
             $skipRows[] = "Row $rowNum: Skipped (invalid price)";
             continue;
@@ -515,14 +543,12 @@ function processBulkCsv($filepath, $pdo) {
             continue;
         }
 
-        // 🔥 Parse EMD Deadline from CSV, fallback to Auction Date - 1 day
         $emd_deadline_raw = $getVal('emd_deadline');
         $emd_deadline_parsed = parseDateTimeRobust($emd_deadline_raw);
         if (empty($emd_deadline_parsed)) {
             $emd_deadline_parsed = date('Y-m-d 17:00:00', strtotime($auction_date . ' -1 day'));
         }
 
-        // 🔥 Auction Start / End Parsing
         $auction_start_parsed = parseDateTimeRobust($getVal('auction_start_time'));
         $auction_end_parsed = parseDateTimeRobust($getVal('auction_end_time'));
 
@@ -534,6 +560,7 @@ function processBulkCsv($filepath, $pdo) {
         }
 
         $inspection_date = parseDate($getVal('inspection_date'));
+        $notice_date = parseDate($getVal('notice_date'));
         $type = normalizeType($getVal('type'));
         $possession_type = in_array(strtolower($getVal('possession_type')), ['physical', 'symbolic'])
                             ? ucfirst(strtolower($getVal('possession_type'))) : 'Physical';
@@ -552,7 +579,8 @@ function processBulkCsv($filepath, $pdo) {
                     $getVal('borrower_name'), extractNumber($getVal('emd_amount')), extractNumber($getVal('bid_increment')),
                     $emd_deadline_parsed, $auction_start_parsed, $auction_end_parsed, $getVal('locality'),
                     extractNumber($getVal('reserve_price_per_sqft')), $getVal('contact_number'),
-                    $status, $auction_date, $inspection_date
+                    $status, $auction_date, $inspection_date,
+                    $getVal('inspection_time'), $notice_date, $getVal('baanknet_id'), $getVal('notice_link'), $getVal('source')
                 ]);
                 $success++;
                 $success_flag = true;
@@ -605,7 +633,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         if (empty($rows)) throw new Exception("File में Data नहीं मिला");
 
         list($csvData, $validCount, $skipCount, $skipRows) = convertMasterToBulkCsv($rows, 'PNB Housing');
-        if ($validCount === 0) throw new Exception("कोई Valid Property नहीं मिली");
+        if ($validCount === 0) throw new Exception("कोई Valid Property नहीं मिली (सभी rows invalid या क्लब केस हैं)");
 
         $convertReport = ['valid' => $validCount, 'skip' => $skipCount, 'skip_rows' => $skipRows];
         $csvFileName = 'bulk_upload_ready_' . date('Y-m-d_H-i-s') . '.csv';
