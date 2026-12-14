@@ -32,7 +32,11 @@ $settings_keys = [
     'tpl_payout_req_subject', 'tpl_payout_req_body',
     'tpl_payout_approved_subject', 'tpl_payout_approved_body',
     'tpl_package_buy_subject', 'tpl_package_buy_body',
-    'tpl_package_expired_subject', 'tpl_package_expired_body'
+    'tpl_package_expired_subject', 'tpl_package_expired_body',
+
+    // 🔥 Property Visibility Settings (NEW)
+    'prop_vis_contact', 'prop_vis_borrower', 'prop_vis_bank', 
+    'prop_vis_locality', 'prop_vis_baanknet_id', 'prop_vis_notice_link'
 ];
 
 // 🔒 Ensure all keys exist
@@ -170,6 +174,15 @@ if($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
             }
             $message = "<div class='alert alert-success'>✅ Email Settings & Templates updated!</div>";
         }
+
+        // 🔥 7. SAVE PROPERTY VISIBILITY SETTINGS (NEW)
+        elseif ($action == 'save_visibility') {
+            $vis_keys = ['prop_vis_contact', 'prop_vis_borrower', 'prop_vis_bank', 'prop_vis_locality', 'prop_vis_baanknet_id', 'prop_vis_notice_link'];
+            foreach ($vis_keys as $key) {
+                $saveSetting($key, isset($_POST[$key]) ? '1' : '0');
+            }
+            $message = "<div class='alert alert-success'>✅ Property Visibility Settings updated!</div>";
+        }
     }
 }
 
@@ -254,6 +267,9 @@ if (!empty($qr)) {
                 <button class="nav-link" id="tab-qr-link" data-bs-toggle="pill" data-bs-target="#tab-qr" type="button" role="tab"><i class="fas fa-qrcode text-info"></i> UPI QR Code</button>
                 <button class="nav-link" id="tab-promo-link" data-bs-toggle="pill" data-bs-target="#tab-promo" type="button" role="tab"><i class="fas fa-bullhorn text-danger"></i> Promo Banner</button>
                 <button class="nav-link" id="tab-email-link" data-bs-toggle="pill" data-bs-target="#tab-email" type="button" role="tab"><i class="fas fa-envelope text-primary"></i> Email Settings</button>
+                
+                <!-- 🔥 NEW TAB FOR VISIBILITY -->
+                <button class="nav-link" id="tab-visibility-link" data-bs-toggle="pill" data-bs-target="#tab-visibility" type="button" role="tab"><i class="fas fa-eye-slash text-secondary"></i> Property Visibility</button>
             </div>
         </div>
 
@@ -542,6 +558,64 @@ if (!empty($qr)) {
                     </div>
                 </div>
                 
+                <!-- 🔥 TAB 7: PROPERTY VISIBILITY -->
+                <div class="tab-pane fade" id="tab-visibility" role="tabpanel">
+                    <div class="setting-card">
+                        <div class="setting-card-header">
+                            <h5><i class="fas fa-eye-slash me-2 text-secondary"></i> Property Details Visibility (Hide / Show)</h5>
+                            <button class="btn btn-sm btn-outline-secondary btn-xs" onclick="toggleEdit('visibility')"><i class="fas fa-edit me-1"></i> Edit</button>
+                        </div>
+                        <div class="setting-card-body">
+                            <div id="visibility-view" class="view-mode">
+                                <div class="alert alert-info py-2 mb-0" style="font-size:0.85rem;">यहाँ से आप तय कर सकते हैं कि यूजर को प्रॉपर्टी की कौन-सी डिटेल्स दिखेंगी और कौन-सी छुपेंगी। जिस चीज़ के आगे टिक करेंगे वह दिखेगी, और जिसे अन-चेक करेंगे वह यूजर से छुप जाएगी। (यह सेटिंग सभी प्रॉपर्टीज़ पर लागू होगी)</div>
+                            </div>
+                            <div id="visibility-edit" class="edit-mode">
+                                <form method="POST">
+                                    <input type="hidden" name="action" value="save_visibility">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_contact" value="1" <?= ($settings['prop_vis_contact'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Contact Number</label>
+                                            </div>
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_borrower" value="1" <?= ($settings['prop_vis_borrower'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Borrower Name</label>
+                                            </div>
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_bank" value="1" <?= ($settings['prop_vis_bank'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Bank Name</label>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_locality" value="1" <?= ($settings['prop_vis_locality'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Locality</label>
+                                            </div>
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_baanknet_id" value="1" <?= ($settings['prop_vis_baanknet_id'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Baanknet Property ID</label>
+                                            </div>
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" name="prop_vis_notice_link" value="1" <?= ($settings['prop_vis_notice_link'] ?? '1') == '1' ? 'checked' : '' ?>>
+                                                <label class="form-check-label fw-bold">Bank Official Notice Link</label>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4 mt-3">
+                                            <label class="fw-bold small text-danger">Verify Password *</label>
+                                            <input type="password" name="admin_password" class="form-control" placeholder="Enter admin password" required>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3">
+                                        <button type="submit" class="btn btn-secondary btn-sm"><i class="fas fa-save me-1"></i> Save Visibility Settings</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" onclick="cancelEdit('visibility')">Cancel</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
             </div>
         </div>
     </div>
