@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // 📤 Bulk Upload Properties – 2 Tabs (Convert + Upload)
-// Pure PHP XLSX Reader + Auto Start/End Date + Debug Mode
+// Pure PHP XLSX Reader + Smart Date/Time Parser + Debug Mode
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -64,15 +64,36 @@ function normalizeType($type) {
     return $map[strtolower($type)] ?? 'Other';
 }
 
+// 🔥 ROBUST DATE PARSER (Handles "15 Dec, 11am to 5pm", "15 Dec", "15/12/2026", Excel serial)
 function parseDate($dateStr) {
     if (empty($dateStr) || trim($dateStr) === '') return null;
     $dateStr = trim($dateStr);
+
+    // Excel serial date
     if (is_numeric($dateStr) && $dateStr > 25569 && $dateStr < 73000) {
         return date('Y-m-d', ($dateStr - 25569) * 86400);
     }
-    $parts = explode(' ', $dateStr);
-    $dateStr = $parts[0];
-    if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $dateStr, $m)) {
+
+    // Remove time range e.g. ", 11am to 5pm" or " 11:00 AM - 05:00 PM"
+    $dateOnly = preg_replace('/[,;]?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?.*$/i', '', $dateStr);
+    // Remove single time at end e.g. " 5pm"
+    $dateOnly = preg_replace('/\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)$/i', '', $dateOnly);
+    // Remove date range " to 28 Dec"
+    $dateOnly = preg_replace('/\s+(?:to|-)\s+\d{1,2}\s+[A-Za-z]{3,9}.*$/i', '', $dateOnly);
+    $dateOnly = trim($dateOnly, " ,;-");
+
+    // Format: 15 Dec [2026] (Year optional -> use current year)
+    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?$/i', $dateOnly, $m)) {
+        $d = (int)$m[1];
+        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
+        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
+        if ($mo < 1 || $mo > 12) return null;
+        if (!checkdate($mo, $d, $y)) return null;
+        return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+    }
+
+    // Format: DD/MM/YYYY or DD-MM-YYYY
+    if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $dateOnly, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($d > 12 && $mo <= 12) {
             // day first
@@ -82,20 +103,52 @@ function parseDate($dateStr) {
         if (!checkdate($mo, $d, $y)) return null;
         return sprintf('%04d-%02d-%02d', $y, $mo, $d);
     }
-    if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/', $dateStr, $m)) {
+
+    // Format: YYYY-MM-DD
+    if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/', $dateOnly, $m)) {
         if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return null;
         return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
     }
-    $ts = strtotime($dateStr);
+
+    $ts = strtotime($dateOnly);
     if ($ts !== false && $ts > 0) return date('Y-m-d', $ts);
     return null;
 }
 
+// 🔥 ROBUST DATETIME PARSER (Handles "30 Dec 5pm", "15 Dec, 11am to 5pm", etc.)
 function parseDateTimeRobust($str) {
     if (empty($str) || trim($str) === '') return null;
     $str = trim($str);
     if (in_array(strtolower($str), ['#value!', 'na', 'n/a', 'null', '-', 'club', 'club case'])) return null;
 
+    // 1. Format: DD Mon [YYYY] [time/range] e.g. "30 Dec 5pm" or "15 Dec, 11am to 5pm"
+    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:[,\s]+(\d{4}))?(?:[,\s]+(.+))?$/i', $str, $m)) {
+        $d = (int)$m[1];
+        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
+        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
+        if ($mo < 1 || $mo > 12 || !checkdate($mo, $d, $y)) return null;
+
+        $h = 0; $i = 0; $s = 0;
+        if (!empty($m[4])) {
+            $timePart = trim($m[4]);
+            // Extract first time from range or single
+            if (preg_match('/(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)/i', $timePart, $t)) {
+                $h = (int)$t[1];
+                $i = isset($t[2]) && $t[2] !== '' ? (int)$t[2] : 0;
+                $ampm = strtoupper($t[3]);
+                if ($ampm === 'PM' && $h < 12) $h += 12;
+                if ($ampm === 'AM' && $h == 12) $h = 0;
+            } elseif (preg_match('/(\d{1,2}):(\d{1,2})/', $timePart, $t)) {
+                $h = (int)$t[1]; $i = (int)$t[2];
+            } elseif (preg_match('/^(\d{1,2})$/', $timePart, $t)) {
+                $h = (int)$t[1];
+            }
+        }
+        if ($h < 0 || $h > 23 || $i < 0 || $i > 59) return null;
+        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
+    }
+
+    // 2. Format: DD/MM/YYYY HH:MM [AM/PM] or DD-MM-YYYY
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(?:\s+(.+))?$/', $str, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($y < 100) $y += 2000;
@@ -109,14 +162,14 @@ function parseDateTimeRobust($str) {
         $h = 0; $i = 0; $s = 0;
         if (!empty($m[4])) {
             $timePart = trim($m[4]);
-            if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM|am|pm)$/', $timePart, $t)) {
+            // Note: no $ anchor so "AMDec" still matches AM
+            if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM|am|pm)/', $timePart, $t)) {
                 $h = (int)$t[1]; $i = (int)$t[2];
                 $s = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
                 $ampm = strtoupper($t[4]);
                 if ($ampm === 'PM' && $h < 12) $h += 12;
                 if ($ampm === 'AM' && $h == 12) $h = 0;
-            }
-            elseif (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/', $timePart, $t)) {
+            } elseif (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/', $timePart, $t)) {
                 $h = (int)$t[1]; $i = (int)$t[2];
                 $s = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
             }
@@ -124,6 +177,7 @@ function parseDateTimeRobust($str) {
         return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
     }
 
+    // 3. ISO Format: YYYY-MM-DD[T ]HH:MM:SS
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})(?:[\sT](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/', $str, $m)) {
         $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3];
         $h = isset($m[4]) ? (int)$m[4] : 0;
@@ -174,7 +228,6 @@ function readZipEntry($zipFile, $entryName) {
         $localHeaderOffset = unpack('V', substr($data, $pos + 42, 4))[1];
         $fileName = substr($data, $pos + 46, $fileNameLen);
         
-        // Case-insensitive match
         if (strtolower($fileName) === strtolower($entryName)) {
             if ($localHeaderOffset + 30 > $len) return false;
             if (substr($data, $localHeaderOffset, 4) !== "PK\x03\x04") return false;
@@ -283,7 +336,6 @@ function parseSheetXml($sheetXml, $ss) {
 }
 
 function readCsvRows($filepath) {
-    // Normalize line endings
     $content = file_get_contents($filepath);
     if ($content === false) throw new Exception("Cannot open file");
     $content = str_replace(["\r\n", "\r"], "\n", $content);
@@ -301,7 +353,7 @@ function readCsvRows($filepath) {
 }
 
 // ============================================================
-// 🔥 CONVERT MASTER → BULK CSV (With Detailed Debug)
+// 🔥 CONVERT MASTER → BULK CSV (Robust Mapping & Date/Time Parsing)
 // ============================================================
 function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     if (empty($rows)) return [null, 0, 0, ['File is empty']];
@@ -350,7 +402,6 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         if ($c_norm === 'location' && !isset($colMap['location'])) $colMap['location'] = $idx;
     }
 
-    // If no mapping found, return debug info
     if (empty($colMap['price']) && empty($colMap['auction_date'])) {
         return [null, 0, 1, ['No header mapping found. Header row: ' . implode(', ', array_slice($headerRow, 0, 10))]];
     }
@@ -411,8 +462,13 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         $price = extractNumber($priceRaw);
         if ($price <= 0) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Skipped (Price <= 0)"; continue; }
 
+        // 🔥 Parse Auction Date (now handles "15 Dec, 11am to 5pm")
         $auctionDate = parseDate($dateRaw);
-        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Auction Date ('$dateRaw')"; continue; }
+        if (!$auctionDate) {
+            $skipCount++;
+            $skipRows[] = "Row " . ($i + 1) . ": Invalid Auction Date ('$dateRaw')";
+            continue;
+        }
 
         $normalizedType = normalizeType($type);
         $sqft = extractNumber($areaRaw);
@@ -446,9 +502,16 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
 
         $auctionDateFormatted = date('d/m/Y', strtotime($auctionDate));
 
+        // 🔥 Auction Time: Check Auction Time column, else extract from Auction Date string
         $startTime = '11:00 AM';
         $endTime = '02:00 PM';
         $auctionTimeRaw = strtolower($get('auction_time'));
+        if (empty($auctionTimeRaw) || $auctionTimeRaw === 'na') {
+            // Try extracting time range from dateRaw e.g. "15 Dec, 11am to 5pm"
+            if (preg_match('/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))/i', $dateRaw, $tm_match)) {
+                $auctionTimeRaw = strtolower($tm_match[1]);
+            }
+        }
         if (!empty($auctionTimeRaw) && $auctionTimeRaw !== 'na') {
             if (preg_match('/(\d+)(?::(\d+))?\s*(am|pm)?\s*(?:to|-)\s*(\d+)(?::(\d+))?\s*(am|pm)?/i', $auctionTimeRaw, $tm)) {
                 $h1 = $tm[1]; $m1 = !empty($tm[2]) ? $tm[2] : '00'; $a1 = !empty($tm[3]) ? $tm[3] : '';
@@ -560,7 +623,7 @@ function processBulkCsv($filepath, $pdo) {
         $auction_date = parseDate($auction_date_raw);
         if (!$auction_date) {
             $fail++;
-            $failRows[] = "Row $rowNum: Invalid date";
+            $failRows[] = "Row $rowNum: Invalid date ($auction_date_raw)";
             continue;
         }
 
@@ -655,7 +718,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
         list($csvData, $validCount, $skipCount, $skipRows) = convertMasterToBulkCsv($rows, 'PNB Housing');
         
-        // 🔥 Don't throw on validCount=0; show skipRows instead
         $convertReport = ['valid' => $validCount, 'skip' => $skipCount, 'skip_rows' => $skipRows];
         if ($validCount > 0) {
             $csvFileName = 'bulk_upload_ready_' . date('Y-m-d_H-i-s') . '.csv';
