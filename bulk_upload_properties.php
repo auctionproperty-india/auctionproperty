@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // 📤 Bulk Upload Properties – 2 Tabs (Convert + Upload)
-// Pure PHP XLSX Reader + Smart Date/Time Parser + Debug Mode
+// Pure PHP XLSX Reader + Robust Column Mapping + Date/Time Parser
 // ============================================================
 
 require_once __DIR__ . '/db.php';
@@ -53,7 +53,7 @@ function normalizeType($type) {
     $map = [
         'flat' => 'Flat', 'plot' => 'Plot', 'shop' => 'Shop', 'land' => 'Land',
         'house' => 'House', 'independent house' => 'House', 'independenthouse' => 'House',
-        'row house' => 'Row House', 'rowhouse' => 'Row House', 'bungalow' => 'Bungalow',
+        'row house' => 'Row House', 'row-house' => 'Row House', 'rowhouse' => 'Row House', 'bungalow' => 'Bungalow',
         'car' => 'Car/Vehicle', 'car/vehicle' => 'Car/Vehicle', 'vehicle' => 'Car/Vehicle', 'commercial vehicle' => 'Car/Vehicle',
         'commercial' => 'Commercial', 'commercial shop' => 'Commercial',
         'commercial building' => 'Commercial', 'commercial unit' => 'Commercial',
@@ -64,39 +64,25 @@ function normalizeType($type) {
     return $map[strtolower($type)] ?? 'Other';
 }
 
-// 🔥 ROBUST DATE PARSER (Handles "15 Dec, 11am to 5pm", "15 Dec", "15/12/2026", Excel serial)
+// 🔥 ROBUST DATE PARSER (Handles Excel serials, d/m/Y, Y-m-d, etc.)
 function parseDate($dateStr) {
     if (empty($dateStr) || trim($dateStr) === '') return null;
     $dateStr = trim($dateStr);
 
-    // Excel serial date
+    // Excel serial number
     if (is_numeric($dateStr) && $dateStr > 25569 && $dateStr < 73000) {
         return date('Y-m-d', ($dateStr - 25569) * 86400);
     }
 
-    // Remove time range e.g. ", 11am to 5pm" or " 11:00 AM - 05:00 PM"
-    $dateOnly = preg_replace('/[,;]?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?.*$/i', '', $dateStr);
-    // Remove single time at end e.g. " 5pm"
-    $dateOnly = preg_replace('/\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)$/i', '', $dateOnly);
-    // Remove date range " to 28 Dec"
-    $dateOnly = preg_replace('/\s+(?:to|-)\s+\d{1,2}\s+[A-Za-z]{3,9}.*$/i', '', $dateOnly);
-    $dateOnly = trim($dateOnly, " ,;-");
+    // Take only date part (before space or T)
+    $parts = preg_split('/[\sT]/', $dateStr);
+    $dateOnly = $parts[0] ?? '';
 
-    // Format: 15 Dec [2026] (Year optional -> use current year)
-    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?$/i', $dateOnly, $m)) {
-        $d = (int)$m[1];
-        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
-        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
-        if ($mo < 1 || $mo > 12) return null;
-        if (!checkdate($mo, $d, $y)) return null;
-        return sprintf('%04d-%02d-%02d', $y, $mo, $d);
-    }
-
-    // Format: DD/MM/YYYY or DD-MM-YYYY
+    // DD/MM/YYYY or DD-MM-YYYY
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/', $dateOnly, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($d > 12 && $mo <= 12) {
-            // day first
+            // day first ok
         } elseif ($mo > 12 && $d <= 12) {
             $tmp = $d; $d = $mo; $mo = $tmp;
         }
@@ -104,55 +90,36 @@ function parseDate($dateStr) {
         return sprintf('%04d-%02d-%02d', $y, $mo, $d);
     }
 
-    // Format: YYYY-MM-DD
+    // YYYY-MM-DD
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/', $dateOnly, $m)) {
         if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return null;
         return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
     }
 
-    $ts = strtotime($dateOnly);
+    // Textual date e.g. 18 Dec 2026 or 18 Dec
+    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?$/', $dateOnly, $m)) {
+        $d = (int)$m[1];
+        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
+        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
+        if ($mo < 1 || $mo > 12 || !checkdate($mo, $d, $y)) return null;
+        return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+    }
+
+    $ts = strtotime($dateStr);
     if ($ts !== false && $ts > 0) return date('Y-m-d', $ts);
     return null;
 }
 
-// 🔥 ROBUST DATETIME PARSER (Handles "30 Dec 5pm", "15 Dec, 11am to 5pm", etc.)
+// 🔥 ROBUST DATETIME PARSER
 function parseDateTimeRobust($str) {
     if (empty($str) || trim($str) === '') return null;
     $str = trim($str);
     if (in_array(strtolower($str), ['#value!', 'na', 'n/a', 'null', '-', 'club', 'club case'])) return null;
 
-    // 1. Format: DD Mon [YYYY] [time/range] e.g. "30 Dec 5pm" or "15 Dec, 11am to 5pm"
-    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:[,\s]+(\d{4}))?(?:[,\s]+(.+))?$/i', $str, $m)) {
-        $d = (int)$m[1];
-        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
-        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
-        if ($mo < 1 || $mo > 12 || !checkdate($mo, $d, $y)) return null;
-
-        $h = 0; $i = 0; $s = 0;
-        if (!empty($m[4])) {
-            $timePart = trim($m[4]);
-            // Extract first time from range or single
-            if (preg_match('/(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)/i', $timePart, $t)) {
-                $h = (int)$t[1];
-                $i = isset($t[2]) && $t[2] !== '' ? (int)$t[2] : 0;
-                $ampm = strtoupper($t[3]);
-                if ($ampm === 'PM' && $h < 12) $h += 12;
-                if ($ampm === 'AM' && $h == 12) $h = 0;
-            } elseif (preg_match('/(\d{1,2}):(\d{1,2})/', $timePart, $t)) {
-                $h = (int)$t[1]; $i = (int)$t[2];
-            } elseif (preg_match('/^(\d{1,2})$/', $timePart, $t)) {
-                $h = (int)$t[1];
-            }
-        }
-        if ($h < 0 || $h > 23 || $i < 0 || $i > 59) return null;
-        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
-    }
-
-    // 2. Format: DD/MM/YYYY HH:MM [AM/PM] or DD-MM-YYYY
+    // 1. DD/MM/YYYY HH:MM AM/PM
     if (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})(?:\s+(.+))?$/', $str, $m)) {
         $d = (int)$m[1]; $mo = (int)$m[2]; $y = (int)$m[3];
         if ($y < 100) $y += 2000;
-
         if ($d > 12 && $mo <= 12) {
         } elseif ($mo > 12 && $d <= 12) {
             $tmp = $d; $d = $mo; $mo = $tmp;
@@ -162,7 +129,6 @@ function parseDateTimeRobust($str) {
         $h = 0; $i = 0; $s = 0;
         if (!empty($m[4])) {
             $timePart = trim($m[4]);
-            // Note: no $ anchor so "AMDec" still matches AM
             if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM|am|pm)/', $timePart, $t)) {
                 $h = (int)$t[1]; $i = (int)$t[2];
                 $s = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
@@ -177,13 +143,36 @@ function parseDateTimeRobust($str) {
         return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
     }
 
-    // 3. ISO Format: YYYY-MM-DD[T ]HH:MM:SS
+    // 2. YYYY-MM-DD HH:MM:SS
     if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})(?:[\sT](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/', $str, $m)) {
         $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3];
         $h = isset($m[4]) ? (int)$m[4] : 0;
         $i = isset($m[5]) ? (int)$m[5] : 0;
         $s = isset($m[6]) ? (int)$m[6] : 0;
         if (!checkdate($mo, $d, $y)) return null;
+        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
+    }
+
+    // 3. DD Mon YYYY, time e.g. 17 Dec 2026, 11:59pm
+    if (preg_match('/^(\d{1,2})\s+([A-Za-z]{3,9})(?:[,\s]+(\d{4}))?(?:[,\s]+(.+))?$/i', $str, $m)) {
+        $d = (int)$m[1];
+        $mo = (int)date('m', strtotime($m[2] . ' 1 2000'));
+        $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
+        if ($mo < 1 || $mo > 12 || !checkdate($mo, $d, $y)) return null;
+
+        $h = 0; $i = 0; $s = 0;
+        if (!empty($m[4])) {
+            $timePart = trim($m[4]);
+            if (preg_match('/(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)/i', $timePart, $t)) {
+                $h = (int)$t[1];
+                $i = isset($t[2]) && $t[2] !== '' ? (int)$t[2] : 0;
+                $ampm = strtoupper($t[3]);
+                if ($ampm === 'PM' && $h < 12) $h += 12;
+                if ($ampm === 'AM' && $h == 12) $h = 0;
+            } elseif (preg_match('/(\d{1,2}):(\d{1,2})/', $timePart, $t)) {
+                $h = (int)$t[1]; $i = (int)$t[2];
+            }
+        }
         return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $i, $s);
     }
 
@@ -201,7 +190,7 @@ function detectDelimiter($filepath) {
 }
 
 // ============================================================
-// PURE PHP ZIP READER (Case-insensitive entry lookup)
+// PURE PHP ZIP READER
 // ============================================================
 function readZipEntry($zipFile, $entryName) {
     $data = @file_get_contents($zipFile);
@@ -353,7 +342,7 @@ function readCsvRows($filepath) {
 }
 
 // ============================================================
-// 🔥 CONVERT MASTER → BULK CSV (Robust Mapping & Date/Time Parsing)
+// 🔥 CONVERT MASTER → BULK CSV (Robust Mapping & Date/Time)
 // ============================================================
 function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     if (empty($rows)) return [null, 0, 0, ['File is empty']];
@@ -372,22 +361,25 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
     
     foreach ($headerRow as $idx => $col) {
         $c = strtolower(trim($col));
-        $c_norm = str_replace(['_', '-', '(', ')', '₹', ':', '/'], ' ', $c);
+        $c_norm = str_replace(['_', '-', '(', ')', '₹', ':', '/', '?', '!', '&', '.'], ' ', $c);
         $c_norm = preg_replace('/\s+/', ' ', trim($c_norm));
         
-        if (strpos($c_norm, 'bank') !== false && !isset($colMap['bank'])) $colMap['bank'] = $idx;
+        // 🔥 Robust mapping
+        if (strpos($c_norm, 'bank') !== false && strpos($c_norm, 'notice') === false && !isset($colMap['bank'])) $colMap['bank'] = $idx;
         if (strpos($c_norm, 'borrower') !== false && !isset($colMap['borrower'])) $colMap['borrower'] = $idx;
         if ((strpos($c_norm, 'reserve price') !== false || strpos($c_norm, 'reserved price') !== false || $c_norm === 'price' || $c_norm === 'reserve') && !isset($colMap['price'])) $colMap['price'] = $idx;
-        if ((strpos($c_norm, 'auction date') !== false || $c_norm === 'auction date') && !isset($colMap['auction_date'])) $colMap['auction_date'] = $idx;
-        if ((strpos($c_norm, 'property address') !== false || strpos($c_norm, 'full address') !== false || $c_norm === 'address' || $c_norm === 'location') && !isset($colMap['address'])) $colMap['address'] = $idx;
+        if (strpos($c_norm, 'auction date') !== false && !isset($colMap['auction_date'])) $colMap['auction_date'] = $idx;
+        if (strpos($c_norm, 'auction start') !== false && !isset($colMap['auction_start'])) $colMap['auction_start'] = $idx;
+        if (strpos($c_norm, 'auction end') !== false && !isset($colMap['auction_end'])) $colMap['auction_end'] = $idx;
+        if ((strpos($c_norm, 'address') !== false || $c_norm === 'location' || $c_norm === 'full address' || $c_norm === 'property address') && !isset($colMap['address'])) $colMap['address'] = $idx;
         if ($c_norm === 'city' && !isset($colMap['city'])) $colMap['city'] = $idx;
-        if ((strpos($c_norm, 'city area locality') !== false || strpos($c_norm, 'locality') !== false) && !isset($colMap['locality'])) $colMap['locality'] = $idx;
+        if ((strpos($c_norm, 'locality') !== false || strpos($c_norm, 'city area locality') !== false) && !isset($colMap['locality'])) $colMap['locality'] = $idx;
         if ($c_norm === 'state' && !isset($colMap['state'])) $colMap['state'] = $idx;
         if (strpos($c_norm, 'possession') !== false && !isset($colMap['possession'])) $colMap['possession'] = $idx;
         if ((strpos($c_norm, 'property type') !== false || $c_norm === 'type') && !isset($colMap['type'])) $colMap['type'] = $idx;
         if (strpos($c_norm, 'area') !== false && strpos($c_norm, 'increment') === false && !isset($colMap['area'])) $colMap['area'] = $idx;
-        if ((strpos($c_norm, 'emd last date') !== false || strpos($c_norm, 'emd deadline') !== false) && !isset($colMap['emd_deadline'])) $colMap['emd_deadline'] = $idx;
-        if (strpos($c_norm, 'auction time') !== false && !isset($colMap['auction_time'])) $colMap['auction_time'] = $idx;
+        if ((strpos($c_norm, 'price per sq') !== false || strpos($c_norm, 'price per sqft') !== false || strpos($c_norm, 'rate per sq') !== false) && !isset($colMap['price_per_sqft'])) $colMap['price_per_sqft'] = $idx;
+        if ((strpos($c_norm, 'emd deadline') !== false || strpos($c_norm, 'emd last date') !== false) && !isset($colMap['emd_deadline'])) $colMap['emd_deadline'] = $idx;
         if (strpos($c_norm, 'inspection date') !== false && !isset($colMap['inspection_date'])) $colMap['inspection_date'] = $idx;
         if (strpos($c_norm, 'inspection time') !== false && !isset($colMap['inspection_time'])) $colMap['inspection_time'] = $idx;
         if (strpos($c_norm, 'notice date') !== false && !isset($colMap['notice_date'])) $colMap['notice_date'] = $idx;
@@ -399,7 +391,7 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         if ((strpos($c_norm, 'contact') !== false || strpos($c_norm, 'phone') !== false || strpos($c_norm, 'mobile') !== false) && !isset($colMap['contact'])) $colMap['contact'] = $idx;
         if ($c_norm === 'title' && !isset($colMap['title'])) $colMap['title'] = $idx;
         if ($c_norm === 'description' && !isset($colMap['description'])) $colMap['description'] = $idx;
-        if ($c_norm === 'location' && !isset($colMap['location'])) $colMap['location'] = $idx;
+        if ($c_norm === 'location' && !isset($colMap['address'])) $colMap['address'] = $idx; // safety
     }
 
     if (empty($colMap['price']) && empty($colMap['auction_date'])) {
@@ -426,23 +418,22 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
             return isset($colMap[$k]) && isset($row[$colMap[$k]]) ? trim($row[$colMap[$k]]) : '';
         };
 
+        $existing_title = $get('title');
         $borrower = $get('borrower');
         $priceRaw = $get('price');
         $dateRaw = $get('auction_date');
         $address = $get('address');
         $city = $get('city');
         $locality = $get('locality');
-        $location_col = $get('location');
         $state = $get('state');
         $possession = $get('possession');
         $type = $get('type');
         $areaRaw = $get('area');
         $bank = $get('bank') ?: $defaultBankName;
         $contact = $get('contact');
-        $existing_title = $get('title');
+        $pricePerSqftRaw = $get('price_per_sqft');
 
-        if (empty($city)) $city = $location_col;
-        if (empty($city)) $city = 'Unknown';
+        if (empty($city)) $city = $locality ?: 'Unknown';
 
         $tL = strtolower($type);
         $pL = strtolower($priceRaw);
@@ -460,15 +451,11 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
         }
 
         $price = extractNumber($priceRaw);
+        $pricePerSqft = extractNumber($pricePerSqftRaw);
         if ($price <= 0) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Skipped (Price <= 0)"; continue; }
 
-        // 🔥 Parse Auction Date (now handles "15 Dec, 11am to 5pm")
         $auctionDate = parseDate($dateRaw);
-        if (!$auctionDate) {
-            $skipCount++;
-            $skipRows[] = "Row " . ($i + 1) . ": Invalid Auction Date ('$dateRaw')";
-            continue;
-        }
+        if (!$auctionDate) { $skipCount++; $skipRows[] = "Row " . ($i + 1) . ": Invalid Auction Date ('$dateRaw')"; continue; }
 
         $normalizedType = normalizeType($type);
         $sqft = extractNumber($areaRaw);
@@ -483,11 +470,13 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
             $title = $normalizedType . ' in ' . ($titleLocation ?: 'Unknown');
         }
 
+        $possession = ucfirst(strtolower($possession));
         if (!in_array($possession, ['Physical', 'Symbolic'])) $possession = 'Physical';
         
         $emdAmt = extractNumber($get('emd_amount')) ?: round($price * 0.1, 2);
         $bidInc = extractNumber($get('bid_increment')) ?: 10000;
 
+        // EMD Deadline
         $emdDeadlineRaw = $get('emd_deadline');
         $emdDeadlineParsed = parseDateTimeRobust($emdDeadlineRaw);
         if ($emdDeadlineParsed) {
@@ -496,53 +485,63 @@ function convertMasterToBulkCsv($rows, $defaultBankName = 'PNB Housing') {
             $emdDeadline = date('d/m/Y 05:00 PM', strtotime($auctionDate . ' -1 day'));
         }
 
+        // Inspection Date
         $inspectionRaw = $get('inspection_date');
         $inspectionParsed = parseDate($inspectionRaw);
         $inspectionDateFormatted = $inspectionParsed ? date('d/m/Y', strtotime($inspectionParsed)) : '';
 
+        // Notice Date (fix serial numbers)
+        $noticeRaw = $get('notice_date');
+        $noticeParsed = parseDate($noticeRaw);
+        $noticeDateFormatted = $noticeParsed ? date('d/m/Y', strtotime($noticeParsed)) : '';
+
         $auctionDateFormatted = date('d/m/Y', strtotime($auctionDate));
 
-        // 🔥 Auction Time: Check Auction Time column, else extract from Auction Date string
-        $startTime = '11:00 AM';
-        $endTime = '02:00 PM';
-        $auctionTimeRaw = strtolower($get('auction_time'));
-        if (empty($auctionTimeRaw) || $auctionTimeRaw === 'na') {
-            // Try extracting time range from dateRaw e.g. "15 Dec, 11am to 5pm"
-            if (preg_match('/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:to|-)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))/i', $dateRaw, $tm_match)) {
-                $auctionTimeRaw = strtolower($tm_match[1]);
-            }
-        }
-        if (!empty($auctionTimeRaw) && $auctionTimeRaw !== 'na') {
-            if (preg_match('/(\d+)(?::(\d+))?\s*(am|pm)?\s*(?:to|-)\s*(\d+)(?::(\d+))?\s*(am|pm)?/i', $auctionTimeRaw, $tm)) {
-                $h1 = $tm[1]; $m1 = !empty($tm[2]) ? $tm[2] : '00'; $a1 = !empty($tm[3]) ? $tm[3] : '';
-                $h2 = $tm[4]; $m2 = !empty($tm[5]) ? $tm[5] : '00'; $a2 = !empty($tm[6]) ? $tm[6] : '';
-                
-                if (empty($a2) && !empty($a1)) $a2 = $a1; 
-                if (empty($a1) && !empty($a2)) $a1 = $a2;
+        // 🔥 Auction Start / End: parse time-only or full datetime
+        $rawStart = $get('auction_start');
+        $rawEnd = $get('auction_end');
 
-                if (!empty($a1)) {
-                    $startTime = str_pad($h1, 2, '0', STR_PAD_LEFT) . ':' . str_pad($m1, 2, '0', STR_PAD_LEFT) . ' ' . strtoupper($a1);
-                    $endTime = str_pad($h2, 2, '0', STR_PAD_LEFT) . ':' . str_pad($m2, 2, '0', STR_PAD_LEFT) . ' ' . strtoupper($a2);
-                }
+        $parseAuctionTime = function($raw, $defaultTime) use ($auctionDate) {
+            if (empty($raw) || strtolower(trim($raw)) === 'na') {
+                return date('d/m/Y ', strtotime($auctionDate)) . $defaultTime;
             }
-        }
+            $trimmed = trim($raw);
+            // Time only e.g. 11:00am or 10:30am
+            if (preg_match('/^(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)?$/i', $trimmed, $t)) {
+                $h = (int)$t[1];
+                $m = !empty($t[2]) ? (int)$t[2] : 0;
+                $ampm = !empty($t[3]) ? strtoupper($t[3]) : '';
+                if ($ampm === 'PM' && $h < 12) $h += 12;
+                if ($ampm === 'AM' && $h == 12) $h = 0;
+                $h12 = $h % 12;
+                if ($h12 == 0) $h12 = 12;
+                $timeStr = sprintf('%02d:%02d %s', $h12, $m, $h >= 12 ? 'PM' : 'AM');
+                return date('d/m/Y ', strtotime($auctionDate)) . $timeStr;
+            }
+            // Full datetime
+            $dt = parseDateTimeRobust($trimmed);
+            if ($dt) {
+                return date('d/m/Y h:i A', strtotime($dt));
+            }
+            return date('d/m/Y ', strtotime($auctionDate)) . $defaultTime;
+        };
 
-        $auctionStartFormatted = date('d/m/Y ', strtotime($auctionDate)) . $startTime;
-        $auctionEndFormatted = date('d/m/Y ', strtotime($auctionDate)) . $endTime;
+        $auctionStartFormatted = $parseAuctionTime($rawStart, '11:00 AM');
+        $auctionEndFormatted = $parseAuctionTime($rawEnd, '02:00 PM');
 
         $desc = "Bank: $bank, Borrower: $borrower";
 
         $inspection_time_val = $get('inspection_time');
-        $notice_date_val = $get('notice_date');
         $baanknet_id_val = $get('baanknet_id');
         $notice_link_val = $get('notice_link');
         $source_val = $get('source');
+        $status_val = 'available';
 
         $csvRow = [
             $title, $address, $city, $state, $locality, $normalizedType, $bank,
-            $borrower, $price, '', $sqft, $possession, $emdAmt, $bidInc, $emdDeadline,
-            $auctionStartFormatted, $auctionEndFormatted, $auctionDateFormatted, $inspectionDateFormatted, $contact, 'available', $desc,
-            $inspection_time_val, $notice_date_val, $baanknet_id_val, $notice_link_val, $source_val
+            $borrower, $price, $pricePerSqft, $sqft, $possession, $emdAmt, $bidInc, $emdDeadline,
+            $auctionStartFormatted, $auctionEndFormatted, $auctionDateFormatted, $inspectionDateFormatted, $contact, $status_val, $desc,
+            $inspection_time_val, $noticeDateFormatted, $baanknet_id_val, $notice_link_val, $source_val
         ];
 
         $escaped = [];
@@ -623,7 +622,7 @@ function processBulkCsv($filepath, $pdo) {
         $auction_date = parseDate($auction_date_raw);
         if (!$auction_date) {
             $fail++;
-            $failRows[] = "Row $rowNum: Invalid date ($auction_date_raw)";
+            $failRows[] = "Row $rowNum: Invalid date";
             continue;
         }
 
@@ -646,8 +645,8 @@ function processBulkCsv($filepath, $pdo) {
         $inspection_date = parseDate($getVal('inspection_date'));
         $notice_date = parseDate($getVal('notice_date'));
         $type = normalizeType($getVal('type'));
-        $possession_type = in_array(strtolower($getVal('possession_type')), ['physical', 'symbolic'])
-                            ? ucfirst(strtolower($getVal('possession_type'))) : 'Physical';
+        $possession_type = ucfirst(strtolower($getVal('possession_type')));
+        if (!in_array($possession_type, ['Physical', 'Symbolic'])) $possession_type = 'Physical';
         $statusRaw = $getVal('status');
         $status = in_array(strtolower($statusRaw), ['available', 'sold', 'pending'])
                     ? strtolower($statusRaw) : 'available';
