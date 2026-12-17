@@ -11,53 +11,38 @@ $user_id = $_SESSION['user_id'];
 $is_admin = ($_SESSION['role'] == 'admin' || $_SESSION['role'] == 'sub_admin');
 
 // ============================================================
-// 🔥 STRICT EDIT PASSWORD PROTECTION LOGIC
+// 🔥 EDIT PASSWORD PROTECTION LOGIC (SESSION BASED)
 // ============================================================
+$edit_access_granted = isset($_SESSION['property_edit_access']) && $_SESSION['property_edit_access'] === true;
 $requires_edit_password = false;
 $password_error = '';
-$edit_mode = false;
-$prop = null;
-$existing_images = [];
 $edit_id_to_pass = 0;
+$upload_error = '';
 
-// 1. Check if user clicked Edit
-if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
-    $edit_id_to_pass = (int)$_GET['edit'];
-    $requires_edit_password = true; // Always ask for password first
-}
-
-// 2. Handle Password Verification
+// 1. Handle Password Verification
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'verify_edit_password') {
     $admin_password = $_POST['admin_password'] ?? '';
-    $edit_id = (int)($_POST['edit_id'] ?? 0);
-    $edit_id_to_pass = $edit_id;
+    $edit_id_to_pass = (int)($_POST['edit_id'] ?? 0);
     
     $stmt = $pdo->prepare("SELECT password FROM users WHERE id = ?");
     $stmt->execute([$user_id]);
     $admin = $stmt->fetch();
 
     if ($admin && password_verify($admin_password, $admin['password'])) {
-        // Password is correct! Load the data and show form
-        $requires_edit_password = false; 
-        $edit_mode = true;
-        
-        $stmt = $pdo->prepare("SELECT * FROM properties WHERE id = ?");
-        $stmt->execute([$edit_id]);
-        $prop = $stmt->fetch();
-        
-        if ($prop) {
-            try {
-                $img_stmt = $pdo->prepare("SELECT * FROM property_images WHERE property_id = ? ORDER BY display_order ASC, id ASC");
-                $img_stmt->execute([$edit_id]);
-                $existing_images = $img_stmt->fetchAll();
-            } catch (Exception $e) {}
-        } else {
-            die("Property not found!");
-        }
+        $_SESSION['property_edit_access'] = true;
+        header("Location: properties.php?edit=" . $edit_id_to_pass);
+        exit;
     } else {
         $password_error = "❌ Incorrect admin password! Access denied.";
-        // $requires_edit_password remains true so the form stays locked
+        $requires_edit_password = true;
     }
+}
+
+// 2. Handle Lock Edit Mode
+if (isset($_GET['lock_edit'])) {
+    unset($_SESSION['property_edit_access']);
+    header("Location: properties.php");
+    exit;
 }
 // ============================================================
 
@@ -116,6 +101,32 @@ if (!empty($properties)) {
     } catch (Exception $e) {}
 }
 
+// Handle Add/Edit Load
+$edit_mode = false;
+$prop = null;
+$existing_images = [];
+
+if (isset($_GET['edit']) && is_numeric($_GET['edit'])) {
+    $edit_id = (int)$_GET['edit'];
+    $edit_id_to_pass = $edit_id;
+
+    if (!$edit_access_granted) {
+        $requires_edit_password = true;
+    } else {
+        $stmt = $pdo->prepare("SELECT * FROM properties WHERE id = ?");
+        $stmt->execute([$edit_id]);
+        $prop = $stmt->fetch();
+        if ($prop) {
+            $edit_mode = true;
+            try {
+                $img_stmt = $pdo->prepare("SELECT * FROM property_images WHERE property_id = ? ORDER BY display_order ASC, id ASC");
+                $img_stmt->execute([$edit_id]);
+                $existing_images = $img_stmt->fetchAll();
+            } catch (Exception $e) {}
+        }
+    }
+}
+
 // ============================================================
 // Handle Delete Property (admin only)
 // ============================================================
@@ -146,76 +157,91 @@ if (isset($_GET['delete']) && is_numeric($_GET['delete']) && $is_admin) {
 }
 
 // Parse helpers
-function parseDate($dateStr) {
-    if (empty($dateStr) || trim($dateStr) === '') return null;
-    $dateStr = trim($dateStr);
-    $parts = explode(' ', $dateStr);
-    $dateStr = $parts[0];
-    if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $dateStr, $m)) {
-        return sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
-    }
-    if (preg_match('/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/', $dateStr, $m)) {
-        return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
-    }
-    $ts = strtotime($dateStr);
-    if ($ts !== false && $ts > 0) return date('Y-m-d', $ts);
-    return null;
-}
-
-function parseDateTimeFlexible($str) {
-    if (empty($str) || trim($str) === '') return null;
-    $str = trim($str);
-    $lower = strtolower($str);
-    if (in_array($lower, ['#value!', 'na', 'n/a', 'null', '-', 'club', 'club case'])) return null;
-
-    $year = 0; $month = 0; $day = 0; $timePart = '';
-
-    if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\s*(.*)$/', $str, $m)) {
-        $year = (int)$m[1]; $month = (int)$m[2]; $day = (int)$m[3]; $timePart = trim($m[4]);
-    } elseif (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\s*(.*)$/', $str, $m)) {
-        $day = (int)$m[1]; $month = (int)$m[2]; $year = (int)$m[3];
-        if ($year < 100) $year += 2000;
-        $timePart = trim($m[4]);
-    } else {
-        $ts = strtotime($str);
-        if ($ts !== false && $ts > 0) return date('Y-m-d H:i:s', $ts);
+if (!function_exists('parseDate')) {
+    function parseDate($dateStr) {
+        if (empty($dateStr) || trim($dateStr) === '') return null;
+        $dateStr = trim($dateStr);
+        $parts = explode(' ', $dateStr);
+        $dateStr = $parts[0];
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $dateStr, $m)) {
+            return sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
+        }
+        if (preg_match('/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/', $dateStr, $m)) {
+            return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
+        }
+        $ts = strtotime($dateStr);
+        if ($ts !== false && $ts > 0) return date('Y-m-d', $ts);
         return null;
     }
+}
 
-    $hour = 0; $minute = 0; $second = 0;
-    if (!empty($timePart)) {
-        if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM|am|pm)$/', $timePart, $t)) {
-            $hour = (int)$t[1]; $minute = (int)$t[2];
-            $second = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
-            $ampm = strtoupper($t[4]);
-            if ($ampm === 'PM' && $hour < 12) $hour += 12;
-            if ($ampm === 'AM' && $hour == 12) $hour = 0;
-        } elseif (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/', $timePart, $t)) {
-            $hour = (int)$t[1]; $minute = (int)$t[2];
-            $second = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
-        } elseif (preg_match('/^(\d{1,2})$/', $timePart, $t)) {
-            $hour = (int)$t[1];
+if (!function_exists('parseDateTimeFlexible')) {
+    function parseDateTimeFlexible($str) {
+        if (empty($str) || trim($str) === '') return null;
+        $str = trim($str);
+        $lower = strtolower($str);
+        if (in_array($lower, ['#value!', 'na', 'n/a', 'null', '-', 'club', 'club case'])) return null;
+
+        $year = 0; $month = 0; $day = 0; $timePart = '';
+
+        if (preg_match('/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\s*(.*)$/', $str, $m)) {
+            $year = (int)$m[1]; $month = (int)$m[2]; $day = (int)$m[3]; $timePart = trim($m[4]);
+        } elseif (preg_match('/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\s*(.*)$/', $str, $m)) {
+            $day = (int)$m[1]; $month = (int)$m[2]; $year = (int)$m[3];
+            if ($year < 100) $year += 2000;
+            $timePart = trim($m[4]);
+        } else {
+            $ts = strtotime($str);
+            if ($ts !== false && $ts > 0) return date('Y-m-d H:i:s', $ts);
+            return null;
         }
+
+        $hour = 0; $minute = 0; $second = 0;
+        if (!empty($timePart)) {
+            if (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM|am|pm)$/', $timePart, $t)) {
+                $hour = (int)$t[1]; $minute = (int)$t[2];
+                $second = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
+                $ampm = strtoupper($t[4]);
+                if ($ampm === 'PM' && $hour < 12) $hour += 12;
+                if ($ampm === 'AM' && $hour == 12) $hour = 0;
+            } elseif (preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/', $timePart, $t)) {
+                $hour = (int)$t[1]; $minute = (int)$t[2];
+                $second = isset($t[3]) && $t[3] !== '' ? (int)$t[3] : 0;
+            } elseif (preg_match('/^(\d{1,2})$/', $timePart, $t)) {
+                $hour = (int)$t[1];
+            }
+        }
+
+        if ($month < 1 || $month > 12) return null;
+        if ($day < 1 || $day > 31) return null;
+        if ($year < 1900 || $year > 2100) return null;
+        if ($hour < 0 || $hour > 23) return null;
+        if ($minute < 0 || $minute > 59) return null;
+        if ($second < 0 || $second > 59) return null;
+        if (!checkdate($month, $day, $year)) return null;
+
+        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $year, $month, $day, $hour, $minute, $second);
     }
-
-    if ($month < 1 || $month > 12) return null;
-    if ($day < 1 || $day > 31) return null;
-    if ($year < 1900 || $year > 2100) return null;
-    if ($hour < 0 || $hour > 23) return null;
-    if ($minute < 0 || $minute > 59) return null;
-    if ($second < 0 || $second > 59) return null;
-    if (!checkdate($month, $day, $year)) return null;
-
-    return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $year, $month, $day, $hour, $minute, $second);
 }
 
 // ============================================================
-// Handle Form Submission (Add / Edit)
+// Handle Form Submission
 // ============================================================
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    // Secure check: Only allow edit if password was verified
-    if ($_POST['action'] === 'edit' && !$edit_mode) {
+    // Secure check: Only allow edit if password was verified (Session)
+    if ($_POST['action'] === 'edit' && !$edit_access_granted) {
         die("Unauthorized action. Please verify your password first.");
+    }
+
+    // 🔥 Load existing property from POST id on edit (so image/doc paths are preserved)
+    if ($_POST['action'] === 'edit' && isset($_POST['id'])) {
+        $post_id = (int)$_POST['id'];
+        if (!$edit_mode || !$prop) {
+            $stmt = $pdo->prepare("SELECT * FROM properties WHERE id = ?");
+            $stmt->execute([$post_id]);
+            $prop = $stmt->fetch();
+            if ($prop) $edit_mode = true;
+        }
     }
 
     $title = trim($_POST['title'] ?? '');
@@ -257,8 +283,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
     // 📄 ADMIN DOCUMENT UPLOAD
     $admin_document_path = $edit_mode ? ($prop['admin_document'] ?? null) : null;
-    $upload_error = '';
-
     if (isset($_FILES['admin_document']) && $_FILES['admin_document']['error'] === UPLOAD_ERR_OK) {
         $file_ext = strtolower(pathinfo(basename($_FILES['admin_document']['name']), PATHINFO_EXTENSION));
         if (in_array($file_ext, ['pdf','jpg','jpeg','png'])) {
@@ -353,7 +377,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 }
 
+// ============================================================
 // Save Gallery Images (Cloud)
+// ============================================================
 function saveGalleryImages($pdo, $property_id, $main_image = null) {
     if (empty($_FILES['images']['name'][0])) return;
     $maxOrder = 0;
@@ -852,11 +878,11 @@ include 'header.php';
         <div class="card-header bg-primary text-white p-3 rounded-top-4 d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="fas fa-<?= $edit_mode ? 'edit' : 'plus' ?> me-2"></i> <?= $edit_mode ? 'Edit Property' : 'Add New Property' ?></h5>
             <?php if ($edit_mode): ?>
-                <a href="properties.php" class="btn btn-sm btn-light text-danger fw-bold rounded-pill"><i class="fas fa-lock me-1"></i> Lock Edit Mode</a>
+                <a href="?lock_edit=1" class="btn btn-sm btn-light text-danger fw-bold rounded-pill"><i class="fas fa-lock me-1"></i> Lock Edit Mode</a>
             <?php endif; ?>
         </div>
         <div class="card-body p-4">
-            <form method="POST" enctype="multipart/form-data">
+            <form method="POST" enctype="multipart/form-data" action="properties.php<?= $edit_mode ? '?edit=' . (int)($prop['id'] ?? 0) : '?add=1' ?>">
                 <input type="hidden" name="action" value="<?= $edit_mode ? 'edit' : 'add' ?>">
                 <?php if ($edit_mode): ?>
                     <input type="hidden" name="id" value="<?= htmlspecialchars($prop['id'] ?? '') ?>">
